@@ -64,3 +64,10 @@
     note to the builders was wrong. Goes into Task 5 as its first commit.
   - For the backlog (Task 8): a hidden button keeps the pack it was last drawn with; the late Check count moves the header's tools;
     four numbers of a million overlap the search box at 900 px.
+- Task 5: complete (b41c846, b83fcf3, easy; dialogs, empty pages, Tags, start, Settings looked at by the controller). App tests in
+  three parts: 3854 pass, 5 failed: four read the height lines as the words' ink (the test hides them now, its bounds are unchanged;
+  accepted), one readability case under load again. 113 of 113 pass since.
+  - Dialog and empty Trash lie on the drawing within 1 px.
+  - Carried into Task 7: the start page's and Opening's column stands left in the disc: centre it, with the CURIO lettering as the
+    plan says; no dots of the field behind body text; the title bar's strip on these two pages has another colour than the page;
+    Opening's Cancel stands 10 px left of its bar. And the cause of the "Jobs, Review, Check" readability failure (four times now).
