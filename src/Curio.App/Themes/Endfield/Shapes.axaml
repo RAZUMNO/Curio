@@ -196,11 +196,11 @@
     </Grid>
   </ControlTemplate>
 
-  <!-- A tag chip: a card with small corners, without the point. -->
+  <!-- A tag chip: a card with small corners, without the point, 28 high as drawn. -->
   <ControlTemplate x:Key="TagChipTemplate" TargetType="ctl:TagChip">
-    <Panel Height="{StaticResource TagChipHeight}">
+    <Panel Height="28">
       <Border Name="Shape" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource ControlRadius}" />
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="{StaticResource TagChipPadding}">
+      <Grid Name="Parts" ColumnDefinitions="Auto,*,Auto,Auto,Auto">
         <Border Name="Dot" Width="{StaticResource TagDotSize}" Height="{StaticResource TagDotSize}"
                 Background="{TemplateBinding DotBrush}" VerticalAlignment="Center" />
         <Button Name="PART_Name" Grid.Column="1" Theme="{StaticResource TagChipButton}" Command="{TemplateBinding Command}"
@@ -235,8 +235,115 @@
     </Panel>
   </ControlTemplate>
 
-  <!-- Stand-in until Task 3: nothing behind the panes. -->
+  <!-- Behind sidebar and grid as one: the page's gradient with its three glows; in the light mode fine lines too. The
+       glows are placed as drawn in a window 1440 x 900, whose upper 116 the header covers. -->
   <ControlTemplate x:Key="BackdropTemplate" TargetType="ctl:Backdrop">
-    <Panel />
+    <Panel>
+      <Border>
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0%,-14.8%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="{DynamicResource PageTopColor}" />
+            <GradientStop Offset="1" Color="{DynamicResource PageFootColor}" />
+          </LinearGradientBrush>
+        </Border.Background>
+      </Border>
+      <!-- The yellow glow at the lower left (light: the grey one). -->
+      <Border>
+        <Border.Background>
+          <RadialGradientBrush Center="4%,79.3%" GradientOrigin="4%,79.3%" RadiusX="760" RadiusY="420">
+            <GradientStop Offset="0" Color="{DynamicResource LeftGlowColor}" />
+            <GradientStop Offset="0.72" Color="{DynamicResource LeftGlowEndColor}" />
+          </RadialGradientBrush>
+        </Border.Background>
+      </Border>
+      <Border>
+        <Border.Background>
+          <RadialGradientBrush Center="66%,17%" GradientOrigin="66%,17%" RadiusX="900" RadiusY="460">
+            <GradientStop Offset="0" Color="{DynamicResource MidGlowColor}" />
+            <GradientStop Offset="0.72" Color="{DynamicResource GlowEndColor}" />
+          </RadialGradientBrush>
+        </Border.Background>
+      </Border>
+      <Border>
+        <Border.Background>
+          <RadialGradientBrush Center="40%,104.6%" GradientOrigin="40%,104.6%" RadiusX="700" RadiusY="380">
+            <GradientStop Offset="0" Color="{DynamicResource LowGlowColor}" />
+            <GradientStop Offset="0.72" Color="{DynamicResource GlowEndColor}" />
+          </RadialGradientBrush>
+        </Border.Background>
+      </Border>
+      <Border Background="{DynamicResource PageLinesBrush}" />
+      <Border Background="{DynamicResource SidebarVeilBrush}" />
+    </Panel>
+  </ControlTemplate>
+
+  <!-- A sidebar heading: the yellow bar at the window's edge, the line under it and the dashes at the line's end. -->
+  <ControlTemplate x:Key="HeadingMarkTemplate" TargetType="TemplatedControl">
+    <Panel>
+      <Border Width="6" Height="24" Margin="0,5,0,0" Background="#FFFFF500" HorizontalAlignment="Left" VerticalAlignment="Top" />
+      <Border Height="1" Margin="15,0,34,1" VerticalAlignment="Bottom" Background="{DynamicResource TextSecondaryBrush}" />
+      <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+        <Border Width="14" Height="3" Background="{DynamicResource TextSecondaryBrush}" />
+        <Border Width="7" Height="3" Background="{DynamicResource TextSecondaryBrush}" />
+        <Border Width="3" Height="3" Background="{DynamicResource TextSecondaryBrush}" />
+      </StackPanel>
+    </Panel>
+  </ControlTemplate>
+
+  <!-- The line under the file's name, with two small squares under its right end. -->
+  <ControlTemplate x:Key="NameRuleTemplate" TargetType="TemplatedControl">
+    <!-- The squares reach 2 below the 9 the line takes, as drawn: the control's margin gives those back. -->
+    <Panel Height="11">
+      <Border Height="1" Margin="0,4,0,0" VerticalAlignment="Top" Background="{DynamicResource SeparatorBrush}" />
+      <Border Width="4" Height="4" Margin="0,7,0,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+              Background="{DynamicResource TextSecondaryBrush}" />
+      <Border Width="4" Height="4" Margin="0,7,7,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+              Background="{DynamicResource SeparatorBrush}" />
+    </Panel>
+  </ControlTemplate>
+
+  <!-- The box that adds a tag: the common field, with its plus in a disc at the right. -->
+  <ControlTemplate x:Key="TagBoxTemplate" TargetType="TextBox">
+    <Panel Name="Root">
+      <Border Name="PART_BorderElement" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+              BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" />
+      <DockPanel Margin="{TemplateBinding BorderThickness}">
+        <Border Name="Disc" DockPanel.Dock="Right" Width="28" Height="28" CornerRadius="14" Margin="0,0,4,0"
+                VerticalAlignment="Center" Background="{DynamicResource SideDiscBrush}">
+          <ContentPresenter Content="{TemplateBinding InnerLeftContent}" HorizontalAlignment="Center"
+                            VerticalAlignment="Center" />
+        </Border>
+        <ScrollViewer Name="PART_ScrollViewer" Padding="{TemplateBinding Padding}"
+                      HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}"
+                      VerticalScrollBarVisibility="{TemplateBinding (ScrollViewer.VerticalScrollBarVisibility)}"
+                      IsScrollChainingEnabled="{TemplateBinding (ScrollViewer.IsScrollChainingEnabled)}"
+                      BringIntoViewOnFocusChange="{TemplateBinding (ScrollViewer.BringIntoViewOnFocusChange)}">
+          <Panel VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+            <TextBlock Name="Placeholder" Text="{TemplateBinding PlaceholderText}"
+                       Foreground="{TemplateBinding PlaceholderForeground}" TextAlignment="{TemplateBinding TextAlignment}"
+                       TextWrapping="{TemplateBinding TextWrapping}">
+              <TextBlock.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                  <Binding Path="#PART_TextPresenter.PreeditText" Converter="{x:Static StringConverters.IsNullOrEmpty}" />
+                  <Binding Path="Text" RelativeSource="{RelativeSource TemplatedParent}"
+                           Converter="{x:Static StringConverters.IsNullOrEmpty}" />
+                </MultiBinding>
+              </TextBlock.IsVisible>
+            </TextBlock>
+            <TextPresenter Name="PART_TextPresenter" Text="{TemplateBinding Text, Mode=TwoWay}"
+                           CaretIndex="{TemplateBinding CaretIndex}" CaretBlinkInterval="{TemplateBinding CaretBlinkInterval}"
+                           SelectionStart="{TemplateBinding SelectionStart}" SelectionEnd="{TemplateBinding SelectionEnd}"
+                           TextAlignment="{TemplateBinding TextAlignment}" TextWrapping="{TemplateBinding TextWrapping}"
+                           LineHeight="{TemplateBinding LineHeight}" LetterSpacing="{TemplateBinding LetterSpacing}"
+                           PasswordChar="{TemplateBinding PasswordChar}" RevealPassword="{TemplateBinding RevealPassword}"
+                           CaretBrush="{TemplateBinding CaretBrush}" SelectionBrush="{TemplateBinding SelectionBrush}"
+                           SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
+                           TextElement.Foreground="{TemplateBinding Foreground}" />
+          </Panel>
+        </ScrollViewer>
+      </DockPanel>
+      <Border Name="FocusRing" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2"
+              CornerRadius="{TemplateBinding CornerRadius}" IsVisible="False" IsHitTestVisible="False" />
+    </Panel>
   </ControlTemplate>
 </ResourceDictionary>

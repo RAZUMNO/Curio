@@ -9,7 +9,10 @@
   <!-- The right side's information: the preview, the name, the tags, and at the end the facts and the rating. It scrolls as
        one; with room to spare the facts and the rating stand at the bottom. -->
   <UserControl.Styles>
-    <Style Selector="TextBlock#PreviewName">
+    <!-- Text and lines are set here, not on the element, so that a pack can show less of the name over more lines. -->
+    <Style Selector="TextBlock#PreviewName" x:DataType="vm:LibraryPageViewModel">
+      <Setter Property="Text" Value="{Binding Preview.FileName}" />
+      <Setter Property="MaxLines" Value="2" />
       <Setter Property="FontSize" Value="{DynamicResource FontSizeHeading}" />
       <Setter Property="LineHeight" Value="{DynamicResource InfoNameLineHeight}" />
     </Style>
@@ -26,13 +29,20 @@
         <Border x:Name="PreviewSlot" DockPanel.Dock="Top" DataContext="{Binding Preview}" />
 
         <StackPanel DockPanel.Dock="Top" Margin="{StaticResource InfoHeadMargin}">
-          <TextBlock x:Name="PreviewName" Classes="title" Text="{Binding Preview.FileName}" ToolTip.Tip="{Binding Preview.FileName}"
-                     IsVisible="{Binding Preview.HasName, FallbackValue=False}" MaxLines="2" TextWrapping="Wrap"
-                     TextTrimming="CharacterEllipsis" Margin="{StaticResource InfoNameMargin}" />
+          <StackPanel x:Name="NameBlock" IsVisible="{Binding Preview.HasName, FallbackValue=False}">
+            <!-- What a pack may lay under the name is this Border's, not the text's, which the readability tests hide. -->
+            <Border x:Name="NameStrip">
+              <TextBlock x:Name="PreviewName" Classes="title" ToolTip.Tip="{Binding Preview.FileName}" TextWrapping="Wrap"
+                         TextTrimming="CharacterEllipsis" />
+            </Border>
+            <!-- Nothing of these two shows unless a pack shows it: a line under the name, and the whole name again. -->
+            <TemplatedControl x:Name="NameRule" />
+            <TextBlock x:Name="PreviewFullName" Text="{Binding Preview.FileName}" ToolTip.Tip="{Binding Preview.FileName}"
+                       TextTrimming="CharacterEllipsis" />
+          </StackPanel>
           <TextBlock x:Name="InfoMessage" Classes="secondary" Text="{Binding Inspector.Message}" TextWrapping="Wrap"
                      IsVisible="{Binding Inspector.ShowsMessage, FallbackValue=False}" Margin="{StaticResource InfoNameMargin}" />
-          <Border x:Name="TagBoxSlot" IsVisible="{Binding Tags.CanEdit, FallbackValue=False}"
-                  Padding="{StaticResource TagBoxSlotPadding}">
+          <Border x:Name="TagBoxSlot" IsVisible="{Binding Tags.CanEdit, FallbackValue=False}">
             <views:TagBox x:Name="TagEditor" DataContext="{Binding Tags.Box}" />
           </Border>
           <views:TagPanel x:Name="TagsSlot" DataContext="{Binding Tags}" IsVisible="{Binding HasFiles, FallbackValue=False}" />

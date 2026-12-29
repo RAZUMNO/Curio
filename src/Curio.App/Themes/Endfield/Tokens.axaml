@@ -77,14 +77,33 @@
         <GradientStop Offset="0" Color="#FFF4F5F2" />
         <GradientStop Offset="1" Color="#FFBCBEBA" />
       </LinearGradientBrush>
-      <LinearGradientBrush x:Key="PageFillBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-        <GradientStop Offset="0" Color="#FF070A0C" />
-        <GradientStop Offset="1" Color="#FF171918" />
+      <!-- The page's picture is the backdrop, one under sidebar and grid. The sidebar's faint veil is part of it, so that
+           it can run out slowly, past the splitter, with no edge. -->
+      <SolidColorBrush x:Key="PageFillBrush" Color="Transparent" />
+      <SolidColorBrush x:Key="SidebarFillBrush" Color="Transparent" />
+      <LinearGradientBrush x:Key="SidebarVeilBrush" StartPoint="0,0" EndPoint="560,0">
+        <GradientStop Offset="0" Color="#6B3C3E40" />
+        <GradientStop Offset="0.36" Color="#54292B2D" />
+        <GradientStop Offset="1" Color="#00282A2C" />
       </LinearGradientBrush>
-      <LinearGradientBrush x:Key="SidebarFillBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-        <GradientStop Offset="0" Color="#FF26282A" />
-        <GradientStop Offset="1" Color="#FF1F2123" />
+      <!-- The backdrop's glows, the sidebar's discs, the open folder's row, the box of the facts. -->
+      <Color x:Key="PageTopColor">#FF070A0C</Color>
+      <Color x:Key="PageFootColor">#FF171918</Color>
+      <Color x:Key="LeftGlowColor">#1AFFF500</Color>
+      <Color x:Key="LeftGlowEndColor">#00FFF500</Color>
+      <Color x:Key="MidGlowColor">#1ACDD6DC</Color>
+      <Color x:Key="LowGlowColor">#12CDD6DC</Color>
+      <Color x:Key="GlowEndColor">#00CDD6DC</Color>
+      <SolidColorBrush x:Key="PageLinesBrush" Color="Transparent" />
+      <SolidColorBrush x:Key="SideDiscBrush" Color="#FFEFEFEC" />
+      <SolidColorBrush x:Key="SideDiscInkBrush" Color="#FF4A4B4A" />
+      <SolidColorBrush x:Key="CurrentRowBrush" Color="#FF3D3D3D" />
+      <LinearGradientBrush x:Key="FactsFillBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+        <GradientStop Offset="0" Color="#FF292A2C" />
+        <GradientStop Offset="1" Color="#FF3A3B3D" />
       </LinearGradientBrush>
+      <SolidColorBrush x:Key="FactsLineBrush" Color="#FF4F5153" />
+      <SolidColorBrush x:Key="NameStripBrush" Color="#FF000000" />
       <SolidColorBrush x:Key="PanelFillBrush" Color="#FF1F2020" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
@@ -161,14 +180,37 @@
         <GradientStop Offset="0" Color="#FFF4F5F2" />
         <GradientStop Offset="1" Color="#FFBCBEBA" />
       </LinearGradientBrush>
-      <LinearGradientBrush x:Key="PageFillBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-        <GradientStop Offset="0" Color="#FFECECEB" />
-        <GradientStop Offset="1" Color="#FFDADAD9" />
+      <SolidColorBrush x:Key="PageFillBrush" Color="Transparent" />
+      <SolidColorBrush x:Key="SidebarFillBrush" Color="Transparent" />
+      <LinearGradientBrush x:Key="SidebarVeilBrush" StartPoint="0,0" EndPoint="560,0">
+        <GradientStop Offset="0" Color="#8CFFFFFF" />
+        <GradientStop Offset="0.36" Color="#8CFFFFFF" />
+        <GradientStop Offset="1" Color="#00FFFFFF" />
       </LinearGradientBrush>
-      <LinearGradientBrush x:Key="SidebarFillBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-        <GradientStop Offset="0" Color="#FFF1F1F0" />
-        <GradientStop Offset="1" Color="#FFE9E9E8" />
+      <Color x:Key="PageTopColor">#FFECECEB</Color>
+      <Color x:Key="PageFootColor">#FFDADAD9</Color>
+      <!-- A white glow at the upper right of the middle, a grey one at the lower left. -->
+      <Color x:Key="LeftGlowColor">#12000000</Color>
+      <Color x:Key="LeftGlowEndColor">#00000000</Color>
+      <Color x:Key="MidGlowColor">#E6FFFFFF</Color>
+      <Color x:Key="LowGlowColor">#00FFFFFF</Color>
+      <Color x:Key="GlowEndColor">#00FFFFFF</Color>
+      <!-- Faint lines 3 px apart. -->
+      <LinearGradientBrush x:Key="PageLinesBrush" SpreadMethod="Repeat" StartPoint="0,0" EndPoint="0,3">
+        <GradientStop Offset="0" Color="#04000000" />
+        <GradientStop Offset="0.333" Color="#04000000" />
+        <GradientStop Offset="0.333" Color="#00000000" />
+        <GradientStop Offset="1" Color="#00000000" />
       </LinearGradientBrush>
+      <SolidColorBrush x:Key="SideDiscBrush" Color="#FF191919" />
+      <SolidColorBrush x:Key="SideDiscInkBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="CurrentRowBrush" Color="#FFE6E6E6" />
+      <LinearGradientBrush x:Key="FactsFillBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+        <GradientStop Offset="0" Color="#FFFFFFFF" />
+        <GradientStop Offset="1" Color="#FFE6E6E5" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="FactsLineBrush" Color="#FFC2C2C1" />
+      <SolidColorBrush x:Key="NameStripBrush" Color="#FF191919" />
       <SolidColorBrush x:Key="PanelFillBrush" Color="#FFF2F2F1" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>

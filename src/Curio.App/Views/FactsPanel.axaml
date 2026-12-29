@@ -28,22 +28,6 @@
     <Style Selector="ListBox#HashList > ListBoxItem" x:DataType="vm:InspectorHash">
       <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
     </Style>
-    <Style Selector="ItemsControl.facts">
-      <Setter Property="ItemsPanel">
-        <ItemsPanelTemplate>
-          <StackPanel Spacing="{StaticResource FactsSpacing}" />
-        </ItemsPanelTemplate>
-      </Setter>
-      <Setter Property="ItemTemplate">
-        <DataTemplate x:DataType="vm:InspectorRow">
-          <DockPanel>
-            <TextBlock DockPanel.Dock="Left" Classes="secondary" Text="{Binding Label}"
-                       Width="{StaticResource InspectorLabelWidth}" Margin="{StaticResource InfoLabelMargin}" />
-            <TextBlock Text="{Binding Value}" />
-          </DockPanel>
-        </DataTemplate>
-      </Setter>
-    </Style>
   </UserControl.Styles>
 
   <StackPanel Spacing="{StaticResource Space2}">

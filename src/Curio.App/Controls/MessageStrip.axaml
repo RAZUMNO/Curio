@@ -44,5 +44,7 @@
         </Button>
       </ctl:MessagePanel>
     </Border>
+    <!-- A small mark inside the strip's left, where a pack shows one in place of the edge. -->
+    <Border x:Name="Diamond" HorizontalAlignment="Left" VerticalAlignment="Center" />
   </Panel>
 </UserControl>

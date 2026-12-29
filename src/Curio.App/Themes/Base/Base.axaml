@@ -1,7 +1,8 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ctl="using:Curio.App.Controls"
-        xmlns:views="using:Curio.App.Views">
+        xmlns:views="using:Curio.App.Views"
+        xmlns:vm="using:Curio.App.ViewModels">
   <!-- What every theme pack has in common: the templates of the controls and the styles that are structure rather
        than a look, all drawn from tokens. A pack includes this first, puts its own tokens and drawings over it, and
        includes Enter.axaml last. Every template is a keyed resource (ButtonTemplate, TagChipTemplate, …): a pack
@@ -177,10 +178,117 @@
   <Style Selector="StackPanel.key > TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
   </Style>
+  <!-- The sidebar's rows and keys, the facts and the groups of a file's tags. -->
+  <Style Selector="ListBox.sidebarRows > ListBoxItem" x:DataType="vm:SidebarRowViewModel">
+    <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
+    <Setter Property="MinHeight" Value="{StaticResource SidebarRowHeight}" />
+    <Setter Property="Height" Value="{StaticResource SidebarRowHeight}" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+    <Setter Property="ToolTip.Tip" Value="{Binding Name}" />
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <Border Name="FocusOutline" Margin="{StaticResource SidebarRowMargin}"
+                BorderThickness="{StaticResource FocusOutlineThickness}" BorderBrush="{DynamicResource FocusBrush}"
+                CornerRadius="{DynamicResource SmallRadius}" />
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Border.sidebarRow">
+    <Setter Property="Margin" Value="{StaticResource SidebarRowMargin}" />
+    <Setter Property="Padding" Value="{StaticResource SidebarRowPadding}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
+  </Style>
+
+  <Style Selector="TextBlock.rowName">
+    <Setter Property="LineHeight" Value="{DynamicResource BodyLineHeight}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Margin" Value="{StaticResource SidebarNameMargin}" />
+  </Style>
+  <Style Selector="TextBlock.rowCount">
+    <Setter Property="LineHeight" Value="{DynamicResource BodyLineHeight}" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.sidebarRow.current TextBlock.rowName">
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Border.sidebarRow.current TextBlock.rowCount">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+
+  <Style Selector="StackPanel.key">
+    <Setter Property="Orientation" Value="Horizontal" />
+    <Setter Property="Spacing" Value="{StaticResource SidebarKeyLabelGap}" />
+    <Setter Property="Height" Value="{DynamicResource BodyLineHeight}" />
+  </Style>
+  <Style Selector="StackPanel.key Border.keycap">
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="StackPanel.key > TextBlock">
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="ItemsControl.facts">
+    <Setter Property="ItemsPanel">
+      <ItemsPanelTemplate>
+        <StackPanel Spacing="{StaticResource FactsSpacing}" />
+      </ItemsPanelTemplate>
+    </Setter>
+    <Setter Property="ItemTemplate">
+      <DataTemplate x:DataType="vm:InspectorRow">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Left" Classes="secondary" Text="{Binding Label}"
+                     Width="{StaticResource InspectorLabelWidth}" Margin="{StaticResource InfoLabelMargin}" />
+          <TextBlock Text="{Binding Value}" />
+        </DockPanel>
+      </DataTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="views|TagPanel Grid.group">
+    <Setter Property="Margin" Value="{StaticResource TagGroupMargin}" />
+  </Style>
   <Style Selector="views|TagPanel TextBlock#GroupName">
     <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
+    <Setter Property="LineHeight" Value="{StaticResource TagChipHeight}" />
+    <Setter Property="Width" Value="{StaticResource TagGroupColumn}" />
+    <Setter Property="Padding" Value="{StaticResource TagGroupNamePadding}" />
+  </Style>
+  <Style Selector="views|TitleRow TextBlock#StatusText">
+    <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}" />
+  </Style>
+  <Style Selector="views|InspectorPanel Border#TagBoxSlot">
+    <Setter Property="Padding" Value="{StaticResource TagBoxSlotPadding}" />
+  </Style>
+  <!-- Parts that only some packs show. -->
+  <Style Selector="ctl|MessageStrip Border#Diamond">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="views|TagPanel Border#GroupDot">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="TextBlock#PreviewFullName">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="TemplatedControl#NameRule">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="TextBlock#PreviewName">
+    <Setter Property="Margin" Value="{StaticResource InfoNameMargin}" />
+  </Style>
+  <Style Selector="TemplatedControl.headingMark">
+    <Setter Property="IsVisible" Value="False" />
   </Style>
   <Style Selector="views|TagBox ctl|ThemeIcon">
+    <Setter Property="Size" Value="{StaticResource TagBoxIconSize}" />
+    <Setter Property="Margin" Value="{StaticResource TagBoxIconMargin}" />
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
   </Style>
 

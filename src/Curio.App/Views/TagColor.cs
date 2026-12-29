@@ -1,12 +1,13 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data;
 
 namespace Curio.App.Views;
 
 /// <summary>
 /// Gives a text, or a dot (a <see cref="Border"/>), the colour of a tag group: <c>Key</c> is a
 /// <see cref="Curio.Core.Tags.TagPalette"/> name, drawn with the theme's token for it. The group's name must stand beside
-/// it too: colour is never the only sign.
+/// it too: colour is never the only sign. It gives way to a pack's style that says otherwise.
 /// </summary>
 public static class TagColor
 {
@@ -26,7 +27,8 @@ public static class TagColor
             _ => (AvaloniaProperty?)null,
         };
         control.SetValue(BindingProperty, property is not null && e.NewValue is string { Length: > 0 } name
-            ? control.Bind(property, control.GetResourceObservable($"Tag{char.ToUpperInvariant(name[0])}{name[1..]}Brush"))
+            ? control.Bind(property, control.GetResourceObservable($"Tag{char.ToUpperInvariant(name[0])}{name[1..]}Brush"),
+                BindingPriority.Style)
             : null);
     });
 

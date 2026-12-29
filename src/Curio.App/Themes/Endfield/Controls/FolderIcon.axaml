@@ -5,7 +5,7 @@
        card in front with a yellow foot and dark stripes. A smart folder has a lens on its card instead of the lines. -->
   <ControlTemplate x:Key="FolderIconTemplate" TargetType="ctl:FolderIcon">
     <!-- The cover rises past the icon's top under the pointer: nothing of the drawing is cut at its bounds. -->
-    <Viewbox Width="{StaticResource FolderIconWidth}" Height="{StaticResource FolderIconHeight}" ClipToBounds="False">
+    <Viewbox Width="43.24" Height="37.6" ClipToBounds="False">
       <Canvas Width="46" Height="40">
         <Path Fill="{DynamicResource FolderBackBrush}" Data="M5,6.5 L8.5,3 H40 L44.5,7.5 V34 H5 Z" />
         <Path Stroke="{DynamicResource FolderSheenBrush}" StrokeThickness="1" Data="M5,6.5 L8.5,3 H40 L44.5,7.5" />

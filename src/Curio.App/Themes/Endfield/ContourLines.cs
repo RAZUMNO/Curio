@@ -53,19 +53,28 @@ public sealed class ContourLines : Control
 
     public override void Render(DrawingContext context)
     {
-        if (Ink is not { } ink || Bounds.Width <= 0 || Bounds.Height <= 0) return;
+        if (Ink is { } ink && Bounds.Width > 0 && Bounds.Height > 0)
+            Paint(context, ink, new Rect(Bounds.Size), (Point)Origin, Zoom, TileMode.Tile);
+    }
+
+    /// <summary>
+    /// The lines in <paramref name="ink"/> over <paramref name="area"/>, for what draws them among other things. Skia does
+    /// not lay a repeated picture where a negative <paramref name="origin"/> says: what needs that exact passes
+    /// <see cref="TileMode.None"/> and an origin at which one picture covers the area.
+    /// </summary>
+    internal static void Paint(DrawingContext context, IBrush ink, Rect area, Point origin, double zoom, TileMode tile)
+    {
         if (_picture is null)
         {
             using var stream = AssetLoader.Open(new Uri("avares://Curio/Assets/Themes/endfield-contour.png"));
             _picture = new Bitmap(stream);
         }
 
-        var area = new Rect(Bounds.Size);
         var mask = new ImageBrush(_picture)
         {
             Stretch = Stretch.Fill,
-            TileMode = TileMode.Tile,
-            DestinationRect = new RelativeRect(new Rect((Point)Origin, _picture.Size * Zoom), RelativeUnit.Absolute),
+            TileMode = tile,
+            DestinationRect = new RelativeRect(new Rect(origin, _picture.Size * zoom), RelativeUnit.Absolute),
         };
         using (context.PushOpacityMask(mask, area))
             context.FillRectangle(ink, area);

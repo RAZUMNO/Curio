@@ -26,13 +26,17 @@
   <!-- The heading stays; the folders and what is below them scroll as one. -->
   <DockPanel>
     <Border x:Name="FolderHeading" Classes="headingRow" DockPanel.Dock="Top" Background="Transparent" DragDrop.AllowDrop="True">
-      <DockPanel>
-        <Button x:Name="NewFolderButton" DockPanel.Dock="Right" Classes="icon" Command="{Binding NewCommand}"
-                ToolTip.Tip="{x:Static res:Strings.FoldersNew}" AutomationProperties.Name="{x:Static res:Strings.FoldersNew}">
-          <ctl:ThemeIcon IconKey="PlusGeometry" Size="14" Line="2" />
-        </Button>
-        <TextBlock x:Name="FoldersTitle" Classes="heading" Text="{x:Static res:Strings.NavFolders}" VerticalAlignment="Center" />
-      </DockPanel>
+      <Panel>
+        <!-- A pack's lines and marks round the heading, where it has some. -->
+        <TemplatedControl Classes="headingMark" />
+        <DockPanel>
+          <Button x:Name="NewFolderButton" DockPanel.Dock="Right" Classes="icon" Command="{Binding NewCommand}"
+                  ToolTip.Tip="{x:Static res:Strings.FoldersNew}" AutomationProperties.Name="{x:Static res:Strings.FoldersNew}">
+            <ctl:ThemeIcon IconKey="PlusGeometry" Size="14" Line="2" />
+          </Button>
+          <TextBlock x:Name="FoldersTitle" Classes="heading" Text="{x:Static res:Strings.NavFolders}" VerticalAlignment="Center" />
+        </DockPanel>
+      </Panel>
     </Border>
     <ScrollViewer x:Name="SidebarScroll" HorizontalScrollBarVisibility="Disabled">
       <StackPanel>

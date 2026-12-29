@@ -64,6 +64,12 @@ public class PageSnapshotTests
     [InlineData(ThemeMode.Dark, 1440, 900, true, "sp-page-several", "silver-palace")]
     [InlineData(ThemeMode.Dark, 900, 560, false, "sp-page-900", "silver-palace", 3)]
     [InlineData(ThemeMode.Dark, 1200, 760, false, "sp-page-1200", "silver-palace", 0)]
+    [InlineData(ThemeMode.Dark, 1440, 900, false, "ef-dark-page", "endfield", 5)]
+    [InlineData(ThemeMode.Light, 1440, 900, false, "ef-light-page", "endfield", 5)]
+    [InlineData(ThemeMode.Dark, 1440, 900, true, "ef-dark-several", "endfield")]
+    [InlineData(ThemeMode.Light, 1440, 900, true, "ef-light-several", "endfield")]
+    [InlineData(ThemeMode.Dark, 900, 560, false, "ef-dark-900", "endfield", 5)]
+    [InlineData(ThemeMode.Light, 900, 560, false, "ef-light-900", "endfield", 5)]
     public async Task The_whole_page(ThemeMode mode, int width, int height, bool several, string name,
         string key = "curio", int selected = 1)
     {
@@ -185,7 +191,12 @@ public class PageSnapshotTests
         {
             var name = $"contrast-{key}-{(dark ? "dark" : "light")}-{screen}";
             if (screen == "settings") await SettingsReadableAsync(name);
-            else await PageReadableAsync(screen, name, key == "silver-palace" ? "sp-" + PictureName(screen) : null);
+            else await PageReadableAsync(screen, name, key switch
+            {
+                "silver-palace" => "sp-" + PictureName(screen),
+                "endfield" => $"ef-{(dark ? "dark" : "light")}-{PictureName(screen)}",
+                _ => null,
+            });
         }
         finally
         {
@@ -193,7 +204,7 @@ public class PageSnapshotTests
         }
     }
 
-    // Silver Palace's screens, to be looked at.
+    // A game theme's screens, to be looked at.
     private static string PictureName(string screen) => screen switch
     {
         "page" => "message-banners",
