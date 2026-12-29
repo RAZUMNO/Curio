@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.VisualTree;
 using Curio.App.Controls;
 using Curio.App.Resources;
@@ -11,19 +10,16 @@ using Curio.App.ViewModels;
 namespace Curio.App.Themes.Curio;
 
 /// <summary>Curio's header. Its data context is the <see cref="LibraryPageViewModel"/>.</summary>
-public partial class CurioHeader : UserControl, IPageHeader
+public partial class CurioHeader : PageHeader
 {
-    private ThemeService? _themes;   // followed while on screen
     private double _namesWidth;      // what the places' names add to their row, as last seen
+    private double _sidebarRoom = double.PositiveInfinity;
 
     public CurioHeader()
     {
         InitializeComponent();
         LayoutUpdated += (_, _) => FitPlaces();
     }
-
-    /// <summary>Test seam: whether anything may move.</summary>
-    internal Func<bool> Animations { get; set; } = AnimationSettings.AnimationsEnabled;
 
     // The places drop their names when the layout says so, and also when long numbers leave no room for them: nothing is
     // ever pushed off the row. Decided by the width with names, seen or remembered, so it cannot swing to and fro.
@@ -43,76 +39,41 @@ public partial class CurioHeader : UserControl, IPageHeader
         // The names give way first; then the sidebar stops where the icons, numbers and buttons end.
         var room = Math.Max(0, PlacesLine.Bounds.Width - (PlacesList.DesiredSize.Width - (bare ? 0 : _namesWidth))
             - Panels.DesiredSize.Width);
-        if (room == SidebarRoom) return;
-        SidebarRoom = room;
+        if (room == _sidebarRoom) return;
+        _sidebarRoom = room;
         SidebarRoomChanged?.Invoke();
     }
 
-    public double SidebarEdge
+    public override double SidebarEdge
     {
         set => SidebarSpace.Width = value;
     }
 
-    public double SidebarRoom { get; private set; } = double.PositiveInfinity;
+    public override double SidebarRoom => _sidebarRoom;
 
-    public event Action? SidebarRoomChanged;
+    public override event Action? SidebarRoomChanged;
 
-    public bool ShowsCount => false;
+    public override bool ShowsCount => false;
 
-    public event Action? ShowsCountChanged
+    public override event Action? ShowsCountChanged
     {
         add { }
         remove { }
     }
 
-    public Control SearchField => Search.Field;
+    public override Control SearchField => Search.Field;
 
-    public void FocusSearch() => Search.Field.Focus();
-
-    public void FocusPanel(RightPaneTab tab) => (tab switch
+    protected override Button? PanelButton(RightPaneTab tab) => tab switch
     {
         RightPaneTab.Jobs => JobsButton,
         RightPaneTab.Review => ReviewButton,
         RightPaneTab.Check => CheckButton,
         _ => null,
-    })?.Focus(NavigationMethod.Tab);
-
-    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        base.OnAttachedToVisualTree(e);
-        Classes.Set("still", !Animations());
-        FollowTheme(DataContext as LibraryPageViewModel);
-    }
-
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        FollowTheme(null);
-        base.OnDetachedFromVisualTree(e);
-    }
-
-    protected override void OnDataContextChanged(EventArgs e)
-    {
-        base.OnDataContextChanged(e);
-        if (VisualRoot is not null) FollowTheme(DataContext as LibraryPageViewModel);
-    }
-
-    private void FollowTheme(LibraryPageViewModel? page)
-    {
-        var themes = page?.Ui.Themes;
-        if (!ReferenceEquals(_themes, themes))
-        {
-            if (_themes is not null) _themes.Changed -= ShowTheme;
-            _themes = themes;
-            if (_themes is not null) _themes.Changed += ShowTheme;
-        }
-
-        ShowTheme();
-    }
+    };
 
     // The button names what is on. A theme with one version has none.
-    private void ShowTheme()
+    protected override void ShowTheme(ThemeService themes)
     {
-        if (_themes is not { } themes) return;
         var dark = themes.IsDark;
         var name = dark ? Strings.HeaderThemeDark : Strings.HeaderThemeLight;
         ThemeButton.IsVisible = themes.Pack.HasLight;

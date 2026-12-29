@@ -11,6 +11,7 @@
         <ResourceInclude Source="avares://Curio/Themes/SilverPalace/Tokens.axaml" />
         <ResourceInclude Source="avares://Curio/Themes/SilverPalace/Icons.axaml" />
         <ResourceInclude Source="avares://Curio/Themes/SilverPalace/Controls/FolderIcon.axaml" />
+        <ResourceInclude Source="avares://Curio/Themes/SilverPalace/Wordmark.axaml" />
       </ResourceDictionary.MergedDictionaries>
       <!-- The blue of a chosen segment. -->
       <LinearGradientBrush x:Key="SegmentFillBrush" StartPoint="0%,0%" EndPoint="0%,100%">

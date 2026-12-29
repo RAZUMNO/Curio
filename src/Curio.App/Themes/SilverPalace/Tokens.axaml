@@ -111,5 +111,5 @@
   <CornerRadius x:Key="ScrollThumbRadius">0</CornerRadius>
   <CornerRadius x:Key="DotRadius">0</CornerRadius>
 
-  <x:Double x:Key="PageSidebarReach">38</x:Double>
+  <x:Double x:Key="PageSidebarReach">0</x:Double>
 </ResourceDictionary>

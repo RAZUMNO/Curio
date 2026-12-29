@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+<ctl:PageHeader xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Curio.App.ViewModels"
              xmlns:views="using:Curio.App.Views"
@@ -10,7 +10,7 @@
              Classes.bare="{Binding !Layout.PanelLabels}">
   <!-- Two rows, as docs/design/boards/curio-default.html draws them: the logo, search, Add files and the window's buttons;
        under them the places, as tabs that join the page, and the right side's buttons. -->
-  <UserControl.Resources>
+  <ctl:PageHeader.Resources>
     <GridLength x:Key="TopRow">52</GridLength>
     <GridLength x:Key="PlacesRow">38</GridLength>
     <!-- Takes all the room up to the search box's width, before the empty column beside it does. -->
@@ -44,9 +44,10 @@
     <CornerRadius x:Key="WaitingRadius">4</CornerRadius>
     <CornerRadius x:Key="AddRadius">7,0,0,7</CornerRadius>
     <CornerRadius x:Key="MoreRadius">0,7,7,0</CornerRadius>
-  </UserControl.Resources>
+  </ctl:PageHeader.Resources>
 
-  <UserControl.Styles>
+  <ctl:PageHeader.Styles>
+    <StyleInclude Source="avares://Curio/Controls/PageHeader.axaml" />
     <Style Selector="Button#LibraryMenuButton">
       <Setter Property="Height" Value="{StaticResource LogoHeight}" />
       <Setter Property="Margin" Value="{StaticResource LogoMargin}" />
@@ -147,20 +148,7 @@
     <Style Selector="curio|CurioHeader.bareplaces ToggleButton.place" x:DataType="vm:PlaceViewModel">
       <Setter Property="ToolTip.Tip" Value="{Binding Title}" />
     </Style>
-
-    <Style Selector="curio|CurioHeader:not(.still) ctl|ThemeIcon.turning">
-      <Style.Animations>
-        <Animation Duration="0:0:1.2" IterationCount="INFINITE">
-          <KeyFrame Cue="0%">
-            <Setter Property="RotateTransform.Angle" Value="0" />
-          </KeyFrame>
-          <KeyFrame Cue="100%">
-            <Setter Property="RotateTransform.Angle" Value="360" />
-          </KeyFrame>
-        </Animation>
-      </Style.Animations>
-    </Style>
-  </UserControl.Styles>
+  </ctl:PageHeader.Styles>
 
   <Grid>
     <Grid.RowDefinitions>
@@ -307,4 +295,4 @@
       </StackPanel>
     </Grid>
   </Grid>
-</UserControl>
+</ctl:PageHeader>

@@ -491,6 +491,7 @@ public class ThemeKitTests
     [InlineData("expander")]
     [InlineData("menu")]
     [InlineData("library page")]
+    [InlineData("library page, wide")]   // with all of each pack's header: its pictures and its counts
     public void A_real_pack_that_left_is_released(string shows)
     {
         var themes = App.Themes;
@@ -510,8 +511,9 @@ public class ThemeKitTests
             "expander" => new Expander { Header = "a", Content = "b", IsExpanded = true },
             _ => new Menu { Items = { new MenuItem { Header = "a", Items = { new MenuItem { Header = "b" } } } } },
         };
-        var window = shows == "library page"
-            ? new Curio.App.Views.MainWindow { DataContext = UiTestHarness.DemoShell(30), Width = 900, Height = 560 }
+        var (width, height) = shows == "library page, wide" ? (1440, 900) : (900, 560);
+        var window = shows.StartsWith("library page", StringComparison.Ordinal)
+            ? new Curio.App.Views.MainWindow { DataContext = UiTestHarness.DemoShell(30), Width = width, Height = height }
             : new Window { Width = 300, Height = 200, Content = content };
         try
         {

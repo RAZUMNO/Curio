@@ -4,6 +4,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Curio.App.Themes;
 using Curio.App.ViewModels;
 using Xunit;
 
@@ -51,9 +52,11 @@ public class KeyboardOrderTests
         return control is GridSplitter ? "splitter" : $"elsewhere ({control.GetType().Name} {control.Name})";
     }
 
-    [AvaloniaFact]
-    public async Task Tab_goes_round_in_the_order_of_the_page()
+    [AvaloniaTheory, MemberData(nameof(PackData.Keys), MemberType = typeof(PackData))]
+    public async Task Tab_goes_round_in_the_order_of_the_page(string key)
     {
+        App.Themes.Apply(key, ThemeMode.System);
+        using var restore = new Restore();
         await using var f = await OpenAsync();
         var window = f.Window;
         window.FocusManager!.Focus(null);
@@ -77,6 +80,11 @@ public class KeyboardOrderTests
         // And back the other way.
         f.Press(Key.Tab, PhysicalKey.Tab, RawInputModifiers.Shift);
         Assert.Same(seen[^1], Focused(window));
+    }
+
+    private sealed class Restore : IDisposable
+    {
+        public void Dispose() => App.Themes.Apply("curio", ThemeMode.System);
     }
 
     // Arrows move through the sidebar's rows, and the row that has the keys is outlined.

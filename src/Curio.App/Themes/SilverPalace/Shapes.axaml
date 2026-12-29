@@ -91,7 +91,17 @@
   </ControlTemplate>
 
   <ControlTemplate x:Key="BackdropTemplate" TargetType="ctl:Backdrop">
-    <Border Background="{DynamicResource SurfaceBaseBrush}" />
+    <Panel Background="{DynamicResource SurfaceBaseBrush}">
+      <!-- The shadow the header's gold band throws on the page; outside the library there is no band. -->
+      <Border Name="BandShadow" Height="20" VerticalAlignment="Top" IsVisible="{Binding !Outside, RelativeSource={RelativeSource TemplatedParent}}">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#8C050614" />
+            <GradientStop Offset="1" Color="#00050614" />
+          </LinearGradientBrush>
+        </Border.Background>
+      </Border>
+    </Panel>
   </ControlTemplate>
 
   <!-- The logo: the night's four-pointed stars, in gold. -->

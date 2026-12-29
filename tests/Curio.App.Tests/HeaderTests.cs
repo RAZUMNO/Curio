@@ -29,6 +29,10 @@ public class HeaderTests
 
     private static string[] Marked(FolderFixture f) => [.. f.Page.Places.Where(p => p.IsCurrent).Select(p => p.Key)];
 
+    private static void Use(string key) => App.Themes.Apply(key, ThemeMode.System);
+
+    private static void Restore() => App.Themes.Apply("curio", ThemeMode.System);
+
     private static void Click(FolderFixture f, Control control)
     {
         Dispatcher.UIThread.RunJobs();
@@ -231,15 +235,16 @@ public class HeaderTests
         }
     }
 
-    [AvaloniaFact]
-    public async Task Every_header_part_has_a_command_and_a_name()
+    [AvaloniaTheory, MemberData(nameof(PackData.Keys), MemberType = typeof(PackData))]
+    public async Task Every_header_part_has_a_command_and_a_name(string key)
     {
+        using var theme = new Theme(key);
         await using var f = await FolderFixture.OpenAsync();
         var header = f.Named<Border>("HeaderSlot");
         var buttons = header.GetVisualDescendants().OfType<Button>()
             .Where(b => b.IsEffectivelyVisible && !b.Classes.Contains("caption") && b.TemplatedParent is not TextBox).ToList();
-        // logo, add files and its arrow, four places, jobs, review, check, theme, settings
-        Assert.Equal(12, buttons.Count);
+        // logo, add files and its arrow, four places, jobs, review, check, theme (where there is one), settings
+        Assert.Equal(App.Themes.Pack.HasLight ? 12 : 11, buttons.Count);
         Assert.All(buttons, b =>
         {
             Assert.False(string.IsNullOrEmpty(AutomationProperties.GetName(b)), b.Name ?? b.DataContext?.ToString());
@@ -250,13 +255,17 @@ public class HeaderTests
         Assert.Equal([Strings.ImportAddFiles, Strings.ImportAddFolder], more.Items.OfType<MenuItem>().Select(i => i.Header));
     }
 
-    [AvaloniaFact]
-    public async Task Tab_goes_through_the_header_in_reading_order()
+    [AvaloniaTheory, MemberData(nameof(PackData.Keys), MemberType = typeof(PackData))]
+    public async Task Tab_goes_through_the_header_in_reading_order(string key)
     {
+        using var theme = new Theme(key);
         await using var f = await FolderFixture.OpenAsync();
         f.Named<Button>("LibraryMenuButton").Focus(NavigationMethod.Tab);
+        string[] order = ["SearchText", "AddFilesButton", "AddMoreButton", "inbox", "all", "tags", "trash", "JobsButton",
+            "ReviewButton", "CheckButton", "ThemeButton", "SettingsButton"];
+        if (!App.Themes.Pack.HasLight) order = [.. order.Where(n => n != "ThemeButton")];
         var seen = new List<string>();
-        for (var i = 0; i < 12; i++)
+        for (var i = 0; i < order.Length; i++)
         {
             f.Window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
             Dispatcher.UIThread.RunJobs();
@@ -264,8 +273,7 @@ public class HeaderTests
             seen.Add(focused is { DataContext: PlaceViewModel place } ? place.Key : focused.Name!);
         }
 
-        Assert.Equal(["SearchText", "AddFilesButton", "AddMoreButton", "inbox", "all", "tags", "trash", "JobsButton", "ReviewButton",
-            "CheckButton", "ThemeButton", "SettingsButton"], seen);
+        Assert.Equal(order, seen);
     }
 
     [AvaloniaTheory]
@@ -314,17 +322,22 @@ public class HeaderTests
         Assert.Equal(before, App.Themes.Listeners);
     }
 
-    [AvaloniaTheory]
-    [InlineData(900, "dark")]
-    [InlineData(900, "light")]
-    [InlineData(1040, "dark")]
-    [InlineData(1040, "light")]
-    [InlineData(1200, "dark")]
-    [InlineData(1200, "light")]
-    [InlineData(1440, "dark")]
-    [InlineData(1440, "light")]
-    public async Task Header_snapshots(int width, string variant)
+    public static TheoryData<string, int, string> Windows()
     {
+        var data = new TheoryData<string, int, string>();
+        foreach (var (key, dark) in ThemeList.All.SelectMany(e => e.HasLight ? [(e.Key, true), (e.Key, false)] : new[] { (e.Key, true) }))
+        {
+            foreach (var width in new[] { 900, 1040, 1200, 1440 }) data.Add(key, width, dark ? "dark" : "light");
+        }
+
+        return data;
+    }
+
+    [AvaloniaTheory, MemberData(nameof(Windows))]
+    public async Task Header_snapshots(string key, int width, string variant)
+    {
+        using var theme = new Theme(key);
+        var prefix = key == "curio" ? "mda-header" : "sp-header";
         var app = Application.Current!;
         var previous = app.RequestedThemeVariant;
         app.RequestedThemeVariant = variant == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
@@ -342,9 +355,9 @@ public class HeaderTests
             Dispatcher.UIThread.RunJobs();
 
             var narrow = width < 1200;
-            Snapshots.Capture(f.Window, $"mda-header-{width}-{variant}");
+            Snapshots.Capture(f.Window, key == "curio" ? $"{prefix}-{width}-{variant}" : width == 900 ? "sp-header-low" : $"{prefix}-{width}");
             // At 900 the long numbers leave no room for the names; everywhere else they show.
-            Assert.Equal(width > 900, f.Window.GetVisualDescendants().OfType<TextBlock>()
+            if (key == "curio") Assert.Equal(width > 900, f.Window.GetVisualDescendants().OfType<TextBlock>()
                 .Single(t => t.Classes.Contains("placename") && t.Text == Strings.NavAllFiles).IsEffectivelyVisible);
             Assert.Equal(!narrow, f.Page.Layout.PanelLabels);
             Assert.Equal(width < 1040, f.Page.Layout.RightOverlay);
@@ -357,9 +370,14 @@ public class HeaderTests
             var settings = Box(f, f.Named<Button>("SettingsButton"));
             Assert.True(last.Right <= jobs.Left, $"places end at {last.Right}, panels start at {jobs.Left}");
             Assert.True(settings.Right <= width - 9, $"settings ends at {settings.Right}");
-            Assert.True(Box(f, f.Named<Button>("AddMoreButton")).Right < Box(f, f.Named<Button>("MinimizeButton")).Left);
+            // Beside the window's buttons, or in a header that stacks them, under them.
+            var more = Box(f, f.Named<Button>("AddMoreButton"));
+            var minimize = Box(f, f.Named<Button>("MinimizeButton"));
+            if (key == "curio") Assert.True(more.Right < minimize.Left);
+            else Assert.False(more.Intersects(minimize), $"{more} on {minimize}");
             Assert.True(Box(f, f.Named<TextBox>("SearchText")).Left > Box(f, f.Named<Button>("LibraryMenuButton")).Right);
-            // The tabs join the page.
+            // Curio's tabs join the page.
+            if (key != "curio") return;
             Assert.Equal(Box(f, f.Named<DockPanel>("ContentPane")).Top, last.Bottom, 0.5);
             Assert.Equal(Box(f, f.Named<DockPanel>("ContentPane")).Left, Box(f, Place(f, "inbox")).Left, 0.5);
         }
@@ -367,6 +385,14 @@ public class HeaderTests
         {
             app.RequestedThemeVariant = previous;
         }
+    }
+
+    /// <summary>The theme for a test; Curio again after it.</summary>
+    private sealed class Theme : IDisposable
+    {
+        public Theme(string key) => Use(key);
+
+        public void Dispose() => Restore();
     }
 
     private static Rect Box(FolderFixture f, Control control) =>
