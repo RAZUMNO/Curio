@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <!-- The one place of the version number. -->
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <!-- Shown in the file's properties. Curio is under the GNU GPL 3.0 (LICENSE). -->
     <Copyright>Copyright © 2026 RAZUMNO</Copyright>
     <!-- The file's properties show the version alone, without the commit. -->

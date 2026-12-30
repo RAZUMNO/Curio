@@ -29,6 +29,17 @@ person, and say how it was found.
   `InvalidateArrange()` at the end of `MeasureOverride` where that matters (`TitlePanel`).
 - A theme drawn as a board: shoot the board (`docs/design/preview.js`) and the page at the same size and lay them side by side
   at 3x before handing over. Two pixels off is seen by the user.
+- A part that Base hides (`IsVisible="False"`) never applies the next pack's template, so it keeps the old parts and with
+  them the pack that left. Give it an empty template instead. Found by the memory test of a theme switch (MD-b part 2).
+- Avalonia 12.2.2 draws a variable font at its default weight only: Medium looks regular and Bold is thickened by the
+  renderer. Use one file per weight. A font list also passes over a memory collection asked for under another name than
+  the face gives, without a word: compare the names when loading.
+- Another font moves words by a pixel or more in buttons and fields (baseline and line height round differently).
+  `TextCentreTests` has to run with it; the game's font gets paddings of its own (`ThemePack.Fit`).
+- A dark gradient shows bands of one level. Noise laid over the finished picture does not remove them: draw it with
+  Skia's dithering (`Themes/Endfield/PageGlows.cs`).
+- A check that reads places first and takes the frame afterwards can see two layouts, because the frame runs waiting jobs
+  (seen as a contrast failure only under load). Read the places again after the frame (`LookChecks.Contrast`).
 
 ## Avalonia 12.2.1: scrolling and resizing
 

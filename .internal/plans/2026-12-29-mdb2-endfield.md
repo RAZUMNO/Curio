@@ -188,6 +188,8 @@ The_colour_line_is_there_once()   // pink pixels only under the plate, on librar
 
 ### Task 6: The game's font on request
 
+**Built otherwise than written below (2026-12-29, rulings 3 and 10 in the ledger):** the font is the three single-weight files (Regular, Medium, Bold, 0.44 MB) and the licence file of the OpenHarmony **4.0** release, not the variable file of 5.0. The licence forbids changing the font, and the one file could only be drawn in its weights by changing it in memory. The question therefore says 0.4 MB.
+
 **Files:** create `src/Curio.Online/Downloads/{PinnedFile,PinnedDownload}.cs`, `src/Curio.App/Services/ThemeFonts.cs`, `tests/Curio.Online.Tests/PinnedDownloadTests.cs`, `tests/Curio.App.Tests/ThemeFontsTests.cs`; modify `ThemePack.cs`, `ThemeService.cs`, `EndfieldTheme.axaml.cs`, `AppSettings.cs`, the Settings view and its `AppearanceViewModel`, `Strings.resx`, `THIRD-PARTY.md`, design spec §5.3 and architecture spec §10 (one line each).
 
 **The file:** `https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v5.0.0-Release/fonts/HarmonyOS_Sans.ttf`, 342,076 bytes, SHA-256 `72d5adb60242fae60686ca94c27e10b89cb7ed2008531390d3f22ac61ad64593`: one variable font, axis `wght` 40 to 900, Latin and Cyrillic. Licence: `LICENSE_Fonts` in the same release.
