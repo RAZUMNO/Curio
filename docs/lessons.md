@@ -38,6 +38,9 @@ person, and say how it was found.
   `TextCentreTests` has to run with it; the game's font gets paddings of its own (`ThemePack.Fit`).
 - A dark gradient shows bands of one level. Noise laid over the finished picture does not remove them: draw it with
   Skia's dithering (`Themes/Endfield/PageGlows.cs`).
+- Where the processor draws (no graphics card, as here and in the start benchmark), a gradient costs Skia about 30 ns a
+  pixel with dithering, and a window is painted several times during a start. Cache what does not change, and measure a
+  start with the theme (`Themes/Endfield/SoftwarePage.cs`, `docs/benchmarks/md-look.md`).
 - A check that reads places first and takes the frame afterwards can see two layouts, because the frame runs waiting jobs
   (seen as a contrast failure only under load). Read the places again after the frame (`LookChecks.Contrast`).
 

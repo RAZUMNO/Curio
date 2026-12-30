@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
@@ -140,6 +141,67 @@ public sealed class EndfieldScreensTests : IDisposable
             var of3 = means.Chunk(3).Where(c => c.Length == 3).Select(c => c.Average()).ToList();
             var steps = of3.Zip(of3.Skip(1), (a, b) => Math.Abs(a - b)).ToList();
             Assert.InRange(steps.Max(), 0, 0.75);   // one level without it
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    // Where the processor draws, the page is composed once for its size and colours; a paint after that only reads it.
+    [AvaloniaFact]
+    public void The_page_is_composed_once_for_a_size_and_colours()
+    {
+        App.Themes.Apply(EndfieldTheme.ThemeKey, ThemeMode.Dark);
+        var window = new Window { Width = 600, Height = 400, Content = new Backdrop(), RequestedThemeVariant = ThemeVariant.Default };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var page = window.GetVisualDescendants().OfType<PageGlows>().Single();
+            void Paint()
+            {
+                page.InvalidateVisual();
+                Dispatcher.UIThread.RunJobs();
+                using var frame = window.CaptureRenderedFrame();
+            }
+
+            Paint();
+            Paint();
+            Assert.Equal(1, page.Software.Composed);
+
+            App.Themes.Apply(EndfieldTheme.ThemeKey, ThemeMode.Light);
+            Paint();
+            Assert.Equal(2, page.Software.Composed);
+
+            window.Width = 700;
+            Paint();
+            Assert.Equal(3, page.Software.Composed);
+            Assert.InRange(page.Software.Bytes, 1, 1_500_000);
+
+            window.Content = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, page.Software.Bytes);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    // A grid of points 8 apart would be 8 MB here.
+    [AvaloniaFact]
+    public void A_very_large_page_is_composed_within_2_MB()
+    {
+        App.Themes.Apply(EndfieldTheme.ThemeKey, ThemeMode.Dark);
+        var window = new Window { Width = 7680, Height = 4320, Content = new Backdrop(), RequestedThemeVariant = ThemeVariant.Default };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            using var frame = window.CaptureRenderedFrame();
+            var page = window.GetVisualDescendants().OfType<PageGlows>().Single();
+            Assert.InRange(page.Software.Bytes, 1, 1_500_000);
         }
         finally
         {

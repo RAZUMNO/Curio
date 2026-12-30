@@ -11,8 +11,9 @@ namespace Curio.App.Themes.Endfield;
 /// <summary>
 /// The page's gradient, its three glows and the sidebar's veil, drawn with Skia's dithering: less than one level of fine
 /// noise before the colours are rounded, without which these slow gradients show as bands on a dark, even screen. Avalonia's
-/// gradient brushes have none. A frame costs what the gradients cost without it, and nothing is held. Decoration: no hit
-/// test, no automation peer.
+/// gradient brushes have none. A graphics card draws the gradients at each paint; where the processor draws, a
+/// <see cref="SoftwarePage"/> does it from a small grid, the only thing held, until the control leaves the window.
+/// Decoration: no hit test, no automation peer.
 /// </summary>
 public sealed class PageGlows : Control
 {
@@ -28,7 +29,18 @@ public sealed class PageGlows : Control
     static PageGlows() => AffectsRender<PageGlows>(TopProperty, FootProperty, LeftProperty, LeftEndProperty, MidProperty,
         LowProperty, EndProperty, VeilProperty);
 
+    private readonly SoftwarePage _software = new();
+
     public PageGlows() => IsHitTestVisible = false;
+
+    /// <summary>Test seam.</summary>
+    internal SoftwarePage Software => _software;
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _software.Release();
+    }
 
     public Color Top
     {
@@ -94,7 +106,7 @@ public sealed class PageGlows : Control
                 new(Skia(Left), Skia(LeftEnd), 0.04f, 0.793f, 760, 420),
                 new(Skia(Mid), Skia(End), 0.66f, 0.17f, 900, 460),
                 new(Skia(Low), Skia(End), 0.4f, 1.046f, 700, 380),
-            ], veil));
+            ], veil, _software));
     }
 
     private static SKColor Skia(Color c) => new(c.R, c.G, c.B, c.A);
@@ -102,7 +114,7 @@ public sealed class PageGlows : Control
     private readonly record struct Glow(SKColor From, SKColor To, float X, float Y, float RadiusX, float RadiusY);
 
     private sealed class Gradients(Rect bounds, SKColor top, SKColor foot, Glow[] glows,
-        (SKColor[]? Colors, float[]? Offsets, float Width) veil) : ICustomDrawOperation
+        (SKColor[]? Colors, float[]? Offsets, float Width) veil, SoftwarePage software) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
 
@@ -119,14 +131,34 @@ public sealed class PageGlows : Control
             if (context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not { } feature) return;
             using var lease = feature.Lease();
             var (width, height) = ((float)bounds.Width, (float)bounds.Height);
-            var all = SKRect.Create(width, height);
+            var page = SKRect.Create(width, height);
+            if (lease.GrContext is null && software.TryPaint(lease.SkCanvas, width, height, Shades(),
+                    canvas => Draw(canvas, null, dither: false))) return;
+            Draw(lease.SkCanvas, page, dither: true);
+        }
+
+        // All that the page's colours depend on besides its size.
+        private int[] Shades() =>
+        [
+            (int)(uint)top, (int)(uint)foot,
+            .. glows.SelectMany(g => new[] { (int)(uint)g.From, (int)(uint)g.To }),
+            .. (veil.Colors ?? []).Select(c => (int)(uint)c),
+            .. (veil.Offsets ?? []).Select(BitConverter.SingleToInt32Bits),
+            BitConverter.SingleToInt32Bits(veil.Width),
+        ];
+
+        /// <summary>The gradients, over <paramref name="area"/> or, without one, over all of the canvas.</summary>
+        private void Draw(SKCanvas canvas, SKRect? area, bool dither)
+        {
+            var (width, height) = ((float)bounds.Width, (float)bounds.Height);
 
             void Fill(SKShader shader)
             {
                 using (shader)
                 {
-                    using var paint = new SKPaint { Shader = shader, IsDither = true };
-                    lease.SkCanvas.DrawRect(all, paint);
+                    using var paint = new SKPaint { Shader = shader, IsDither = dither };
+                    if (area is { } rect) canvas.DrawRect(rect, paint);
+                    else canvas.DrawPaint(paint);
                 }
             }
 

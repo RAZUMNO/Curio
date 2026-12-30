@@ -207,15 +207,15 @@ same way; the licence reserves no name.
 | `EBGaramond-500.ttf` | `b4139a9c1b635ba7ddc4c6042e17700a63ae5e3714b6d9b931603b6e3f5bcdf7` |
 
 **Google Sans 14.000.** Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans). Cut by
-`docs/design/icon/cut-font.py` to Latin, Greek, Cyrillic, punctuation and signs, otherwise unchanged; the licence
-reserves no name. The source files are those Google Fonts serves (their SHA-256 in the last column).
+`docs/design/icon/cut-font.py` to Latin, Greek, Cyrillic, punctuation and signs, with the kerning tables packed
+more closely (the same adjustments), otherwise unchanged; the licence reserves no name. The source files are those Google Fonts serves (their SHA-256 in the last column).
 
 | File | SHA-256 | Source file's SHA-256 |
 |---|---|---|
-| `GoogleSans-400.ttf` | `858558f99a1f93df345a945469c687feca5bbbd0de4bb20207de1416f44f3947` | `76c68aca8b2191521031d36621b19380cd248b614aff5b75984c2158cd251b6a` |
-| `GoogleSans-500.ttf` | `d5188a93e10259237eaaec204a8846f7f7e2eba8215577028d36f0414971c7de` | `4d6fb537efc4fd169ff6779cff64b3be9fe375dc8451a03bbcc171ad72f20029` |
-| `GoogleSans-600.ttf` | `0da4cdaf33f95b45a172c9eb1bd9790ba487a0b481059738a48fedb9eab415ec` | `421165bde8e945d07ef5b3ef4954f1bcc33e03a2bf7d07000b854554317cdf73` |
-| `GoogleSans-700.ttf` | `565cb7241356e5144e6463674f532ef2cc2c2c6a05197c3a8810bfdf7de86e7f` | `68092940b2cfa0ced959ee66fba3a24247f9b28f6c308b920e8744e4380ddd77` |
+| `GoogleSans-400.ttf` | `38aca6ac14dc2d537c99375bd11304a148f39ff11c57e19735a9835afe35f362` | `76c68aca8b2191521031d36621b19380cd248b614aff5b75984c2158cd251b6a` |
+| `GoogleSans-500.ttf` | `e6b0c20b8f356403faf4984ff3afad2728f9ce1162faceebd976e1e06d5626f9` | `4d6fb537efc4fd169ff6779cff64b3be9fe375dc8451a03bbcc171ad72f20029` |
+| `GoogleSans-600.ttf` | `5a907ed7afa7ee4c6b505c991c896e34e4fe3645fbb521c789a0f88041f42084` | `421165bde8e945d07ef5b3ef4954f1bcc33e03a2bf7d07000b854554317cdf73` |
+| `GoogleSans-700.ttf` | `dfb24f6cba93b7b6eccce2ed737b437629e55d0b919d4d3853218a372644d478` | `68092940b2cfa0ced959ee66fba3a24247f9b28f6c308b920e8744e4380ddd77` |
 
 ### HarmonyOS Sans, on request
 

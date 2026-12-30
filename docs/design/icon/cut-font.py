@@ -6,12 +6,13 @@
 The sources are the static TTF files Google Fonts serves (THIRD-PARTY.md gives their SHA-256). They come from
 https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700 asked with an old, plain user agent. Each result is
 OUT_DIR/GoogleSans-<weight>.ttf; names, weight classes, kerning and ligatures stay. The licence reserves no font name, so a
-cut file may keep it. Needs fontTools.
+cut file may keep it. Needs fontTools (the Google Sans files here were cut with 4.69.1).
 """
 import sys
 from pathlib import Path
 
 from fontTools import subset
+from fontTools.otlLib.optimize.gpos import compact
 
 # Latin, Greek and Cyrillic with their extensions, combining marks, punctuation, money, letter-like signs, numbers,
 # arrows, mathematics, shapes, ligatures and the replacement character.
@@ -33,6 +34,8 @@ def cut(source: Path, out: Path) -> Path:
     cutter = subset.Subsetter(options)
     cutter.populate(unicodes=subset.parse_unicodes(UNICODES))
     cutter.subset(font)
+    # The kerning tables packed as closely as they go: the same adjustments in fewer bytes.
+    compact(font, 9)
     result = out / f"GoogleSans-{font['OS/2'].usWeightClass}.ttf"
     subset.save_font(font, str(result), options)
     return result

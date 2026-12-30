@@ -66,18 +66,6 @@ one adds a database script.
 **Done when:** after a chain of versions that each failed to migrate, the backup made before the first of them is still
 there.
 
-### B-25 · Endfield starts about 650 ms slower than Curio where drawing is done by the processor
-
-Measured 2026-12-30 (`docs/benchmarks/md-look.md`, "MD-b: Endfield"): 996, 1007 and 1058 ms to the first pictures with
-cold files, limit 1 s; Curio 358 to 375 ms. The time goes into `Themes/Endfield/PageGlows.cs`: four dithered gradients
-over the whole page, drawn anew whenever something over them is. Not measured on a PC with a graphics card, where it
-should cost little; a PC without one, or a remote session, would pay it too, also while using the app. Keeping the drawn
-page as a picture would cure it at the price of its memory (about 8 MB at 1920 x 1080, 33 MB at 3840 x 2160, against the
-limit of 25 MB over Curio).
-
-**Done when:** the start is under 1 s with cold files here, or a Windows PC shows no difference to the Curio theme and the
-user accepts that.
-
 ## Priority 3: worth doing
 
 ### ts-0pi · Export: an empty {name} leaves a space at the start of the file name
@@ -478,11 +466,13 @@ the places are crowded with any numbers. `EndfieldHeaderTests` covers one millio
 
 **Done when:** nothing overlaps with four numbers of a million at 900 px, at 100 and 125 %.
 
-### B-24 · The two game themes add 3.55 MiB to the app, not at most 3
+### B-24 · The two game themes add 3.35 MiB to the app, not at most 3
 
-Measured 2026-12-30 (`docs/benchmarks/md-look.md`, "MD-b: Endfield"): Silver Palace as released in 0.2.0 takes 1.93 MiB
-and Endfield 1.62 MiB. The plan expected 1.2 MiB for Silver Palace, which was its size before the later art. Blue Archive
-brings a picture and two fonts on top. The whole app's limit is ts-sla.
+Measured 2026-12-30 (`docs/benchmarks/md-look.md`, "Endfield after the start and size fixes"): the Linux app without symbols
+is 74.83 MiB against 71.48 before Silver Palace: Silver Palace as released in 0.2.0 takes 1.93 MiB and Endfield now 1.42 MiB.
+Endfield's height lines were stored with 16 levels and Google Sans' kerning tables packed; what is left of it is its four
+weights of Google Sans (0.56 MiB), all used, the lines' picture (0.11 MiB), a preview picture (0.04 MiB) and code.
+Blue Archive brings a picture and two fonts on top. The whole app's limit is ts-sla.
 
 **Done when:** the themes are within 3 MiB, or the user has set another limit.
 

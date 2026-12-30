@@ -164,3 +164,29 @@ run (10.56 and 11.63 in the others).
 - **Missed: the size.** Both game themes add 3.55 MiB; the plan allowed 3 (B-24).
 - Idle memory is met: Endfield 7 MB over Curio (medians). The test's own limit of 150 MB fails for both (ts-ahp.38).
 - All grid limits are met. The grid tests draw the grid alone, so the page's gradient is not in them.
+
+### Endfield after the start and size fixes
+
+2026-12-30, the same container and method, Curio and Endfield turn about in one session, nothing else running. Each cell
+has the three runs (median of 5 starts each). "Before" is 280d297.
+
+| | Curio | Endfield before | Endfield now | Limit |
+|---|---|---|---|---|
+| App start to first pictures, cold files | 375 / 367 / 402 ms | 996 / 1007 / 1058 ms | 457 / 452 / 447 ms | 1 s |
+| App start to first pictures, warm files | 294 / 276 / 296 ms | 943 / 927 / 976 ms | 387 / 395 / 358 ms | 1 s |
+
+- **Why it was slow.** A start paints the page five times (the whole window, then what changes over it), about 2.9 million
+  pixels, and Skia's software drawing shaded five dithered gradients for each: 215 ms for the whole window at 1280 x 800,
+  650 ms in all.
+- **Now,** where the processor draws, `SoftwarePage` composes the page once for its size and colours as a grid of points
+  8 apart (3 ms) and blends between them with the dither, only where it paints: under 10 ms for the whole window. It holds
+  the grid, 0.5 MB at 1920 x 1080 and at most 1.5 MB. A graphics card draws the gradients as before (not measured here).
+- **The picture,** against the gradients drawn at each pixel (dark and light, page and start page, 100, 125 and 150 %):
+  with the dither averaged out over 8 x 8 pixels, at most 0.84 of a level apart in any channel.
+- **Tried:** the grid as a half-float image drawn enlarged by Skia. It took 85 ms per million pixels blended and 28 ms
+  taking the nearest point, too slow for five paints.
+
+**Size of the published Linux app,** without `.dbg` and `.pdb`: 74.83 MiB (before: 75.03). Endfield 1.42 MiB, both game
+themes 3.35 MiB, limit 3 (B-24). The height lines' picture went from 328 to 111 KB (16 levels of opacity, at most 8 of 255
+from before), Google Sans' four files lost 26 KB (kerning tables packed, the same kerning).
+
