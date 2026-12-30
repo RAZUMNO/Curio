@@ -98,3 +98,6 @@
   failed: `An_apng_frame_that_lasts_for_hours…`, alone too, with this container's ffmpeg 6.1.1 (code unchanged since 0.2.0; B-26).
   - Start with cold files: Curio 365 to 402 ms, Endfield 996 to 1058 ms at first, 447 to 457 ms now that software drawing composes the page once.
   - Ruling 13: the two game themes add 3.35 MiB, 0.35 over the plan's limit — what is left is fonts and code that show — reported, B-24.
+- Last batch review (Opus Low, fix round B, Task 8, Review Focus, whole branch): no Critical, one Important (no test ran the page's
+  drawing for graphics cards), four Minor; all fixed (2cf6432), 107 of the classes touched pass. The whole-milestone review comes with Blue
+  Archive.
