@@ -36,6 +36,9 @@ public sealed class PageGlows : Control
     /// <summary>Test seam.</summary>
     internal SoftwarePage Software => _software;
 
+    /// <summary>Test seam: draws as for a graphics card, which headless tests have none of.</summary>
+    internal bool Direct { get; set; }
+
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
@@ -106,7 +109,7 @@ public sealed class PageGlows : Control
                 new(Skia(Left), Skia(LeftEnd), 0.04f, 0.793f, 760, 420),
                 new(Skia(Mid), Skia(End), 0.66f, 0.17f, 900, 460),
                 new(Skia(Low), Skia(End), 0.4f, 1.046f, 700, 380),
-            ], veil, _software));
+            ], veil, Direct ? null : _software));
     }
 
     private static SKColor Skia(Color c) => new(c.R, c.G, c.B, c.A);
@@ -114,7 +117,7 @@ public sealed class PageGlows : Control
     private readonly record struct Glow(SKColor From, SKColor To, float X, float Y, float RadiusX, float RadiusY);
 
     private sealed class Gradients(Rect bounds, SKColor top, SKColor foot, Glow[] glows,
-        (SKColor[]? Colors, float[]? Offsets, float Width) veil, SoftwarePage software) : ICustomDrawOperation
+        (SKColor[]? Colors, float[]? Offsets, float Width) veil, SoftwarePage? software) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
 
@@ -132,7 +135,7 @@ public sealed class PageGlows : Control
             using var lease = feature.Lease();
             var (width, height) = ((float)bounds.Width, (float)bounds.Height);
             var page = SKRect.Create(width, height);
-            if (lease.GrContext is null && software.TryPaint(lease.SkCanvas, width, height, Shades(),
+            if (lease.GrContext is null && software is not null && software.TryPaint(lease.SkCanvas, width, height, Shades(),
                     canvas => Draw(canvas, null, dither: false))) return;
             Draw(lease.SkCanvas, page, dither: true);
         }

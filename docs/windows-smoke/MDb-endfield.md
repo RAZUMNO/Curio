@@ -7,8 +7,9 @@ scaling, the downloaded font, and whether it looks right.
 pull request is merged: on `main`) → Artifacts → `Curio-win-x64`. Unzip it into a new folder and start `Curio.exe` there.
 
 **Use your test library, with copies only.** It should have a few hundred photos, some GIFs and videos, and two folders.
-If the game's font is already downloaded (Settings shows **Remove** under the themes), remove it first and note that
-step 4 will not show the question.
+The question about the game's font comes only once per PC. It does not come either if it was answered before, or if the
+font's button in **Settings** was ever used. Then, in step 4, use **Download font** in **Settings** for the test without
+network. If the font is already downloaded (Settings shows **Remove** under the themes), remove it first.
 
 ## Picking the theme
 
@@ -25,12 +26,12 @@ step 4 will not show the question.
    **Download the game's font?** with **Download font**, **Use Google Sans** and **Read Huawei's licence**. Click
    **Download font**. Expected: a message that the font could not be downloaded, and Curio stays usable in Google Sans.
 5. Turn the network **on**. **Settings** → **Appearance**: click **Try again** (or **Download font**). Expected: the font
-   changes at once. Headings are bold, the words stand in the middle of buttons, fields and the header at your Windows
-   scale, and nothing is cut off.
+   changes at once. Headings are a little heavier than the other words, evenly drawn and not blurred. The words
+   stand in the middle of buttons, fields and the header at your Windows scale, and nothing is cut off.
 6. Pick **Curio**, then **Arknights: Endfield** again, **Save**. Expected: Curio has its own font, Endfield has the
    game's again, without a question. Close Curio and start it. Expected: it opens in Endfield with the game's font, with
-   no flash of another look, and about as fast
-   as in the Curio theme (on Linux it starts more slowly).
+   no flash of another look, and about as fast as in the Curio
+   theme (on Linux it starts more slowly).
 7. **Settings** → **Remove**, while Endfield shows. Expected: every word changes back to Google Sans at once, with no
    error. **Download font** again.
 

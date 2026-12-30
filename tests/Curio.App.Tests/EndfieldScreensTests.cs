@@ -113,9 +113,11 @@ public sealed class EndfieldScreensTests : IDisposable
     // The page's slow gradients step by one level of 255 at a time, which a dark, even screen shows as bands. With the
     // dithering each row is a mix of two levels, and the mean of a row moves on by less than a level.
     [AvaloniaTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void The_page_has_no_bands(bool dark)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void The_page_has_no_bands(bool dark, bool direct)
     {
         App.Themes.Apply(EndfieldTheme.ThemeKey, dark ? ThemeMode.Dark : ThemeMode.Light);
         var window = new Window
@@ -127,7 +129,10 @@ public sealed class EndfieldScreensTests : IDisposable
         {
             window.Show();
             Dispatcher.UIThread.RunJobs();
-            using var frame = Snapshots.Capture(window, dark ? "ef-dark-page-glows" : "ef-light-page-glows");
+            var page = Glows(window, direct);
+            using var frame = Snapshots.Capture(window,
+                $"ef-{(dark ? "dark" : "light")}-page-glows{(direct ? "-direct" : "")}");
+            Assert.Equal(direct, page.Software.Bytes == 0);
             using var pixels = frame.Lock();
             var row = new int[pixels.Size.Width];
             var means = new List<double>();
@@ -146,6 +151,73 @@ public sealed class EndfieldScreensTests : IDisposable
         {
             window.Close();
         }
+    }
+
+    private static PageGlows Glows(Window window, bool direct)
+    {
+        var page = window.GetVisualDescendants().OfType<PageGlows>().Single();
+        window.CaptureRenderedFrame()?.Dispose();   // the paint that showing the window asked for
+        page.Direct = direct;
+        page.Software.Release();
+        page.InvalidateVisual();
+        Dispatcher.UIThread.RunJobs();
+        return page;
+    }
+
+    // The processor's picture against the graphics card's, the dither averaged out over 8 x 8 pixels.
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Both_ways_draw_the_same_page(bool dark)
+    {
+        App.Themes.Apply(EndfieldTheme.ThemeKey, dark ? ThemeMode.Dark : ThemeMode.Light);
+
+        // Each way in its own window, so that neither picture has anything of the other's.
+        static List<double> Means(bool direct)
+        {
+            var window = new Window
+            {
+                Width = 600, Height = 700, Content = new Backdrop(), RequestedThemeVariant = ThemeVariant.Default,
+                WindowDecorations = WindowDecorations.None,
+            };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var page = Glows(window, direct);
+                using var frame = window.CaptureRenderedFrame()!;
+                Assert.Equal(direct, page.Software.Bytes == 0);
+                using var pixels = frame.Lock();
+                var (width, height) = (pixels.Size.Width, pixels.Size.Height);
+                var all = new int[width * height];
+                for (var y = 0; y < height; y++)
+                    Marshal.Copy(pixels.Address + (y * pixels.RowBytes), all, y * width, width);
+
+                var means = new List<double>();
+                for (var top = 0; top + 8 <= height; top += 8)
+                {
+                    for (var left = 0; left + 8 <= width; left += 8)
+                    {
+                        for (var shift = 0; shift < 24; shift += 8)
+                        {
+                            means.Add(Enumerable.Range(0, 64)
+                                .Average(i => (all[((top + (i / 8)) * width) + left + (i % 8)] >> shift) & 0xFF));
+                        }
+                    }
+                }
+
+                return means;
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+
+        var (software, direct) = (Means(false), Means(true));
+
+        Assert.Equal(software.Count, direct.Count);
+        Assert.InRange(software.Zip(direct, (a, b) => Math.Abs(a - b)).Max(), 0, 1);
     }
 
     // Where the processor draws, the page is composed once for its size and colours; a paint after that only reads it.

@@ -386,16 +386,48 @@ public sealed class EndfieldHeaderTests : IDisposable
     public async Task The_field_follows_the_mode()
     {
         await using var f = await OpenAsync(1440);
-        uint InDisc()
+        var pill = Box(f.Window, Part<Panel>(f.Window, "AddSlot"));
+        var words = Part<Panel>(f.Window, "AddSlot").GetVisualDescendants().OfType<TextBlock>().Single(t => t.IsEffectivelyVisible);
+        var textLeft = Box(f.Window, words).X;
+
+        WriteableBitmap Frame()
         {
             TagChipsTests.Pump(f);
-            using var frame = Snapshots.Capture(f.Window, "ef-header-mode");
-            return Pixel(frame, 1190, 62);   // in the black disc, between search and tools
+            return Snapshots.Capture(f.Window, "ef-header-mode");
         }
 
-        Assert.Equal(0xFF000000, InDisc());
+        // In the black disc, between search and tools; a dot of the field's third row; the middle of the broken ring.
+        (uint Disc, uint Dot, uint Ring) Field(WriteableBitmap frame) =>
+            (Pixel(frame, 1190, 62), Pixel(frame, 1193, 65), Pixel(frame, 769, 55));
+
+        static uint Grey(uint pixel) => (pixel >> 8) & 0xFF;
+
+        // A height line of the yellow pill, left of its words.
+        Point line;
+        uint lined;
+        (uint Disc, uint Dot, uint Ring) dark;
+        using (var frame = Frame())
+        {
+            dark = Field(frame);
+            (line, lined) = (from y in Enumerable.Range((int)pill.Y + 2, (int)pill.Height - 4)
+                from x in Enumerable.Range((int)pill.X + 36, (int)(textLeft - pill.X) - 37)
+                let pixel = Pixel(frame, x, y)
+                where ((pixel >> 16) & 0xFF) is > 0x90 and < 0xF4
+                orderby (pixel >> 16) & 0xFF
+                select (new Point(x, y), pixel)).First();
+        }
+
         App.Themes.Apply(EndfieldTheme.ThemeKey, ThemeMode.Light);
-        Assert.Equal(0xFFFFFFFF, InDisc());
+        using var after = Frame();
+        var light = Field(after);
+
+        Assert.Equal(0xFF000000, dark.Disc);
+        Assert.Equal(0xFFFFFFFF, light.Disc);
+        // Light marks on black, then dark ones on white.
+        Assert.True(Grey(dark.Dot) > 16 && Grey(light.Dot) < 240, $"dot {dark.Dot:X8} -> {light.Dot:X8}");
+        Assert.True(Grey(dark.Ring) > 16 && Grey(light.Ring) < 240, $"ring {dark.Ring:X8} -> {light.Ring:X8}");
+        // The pill and its lines have one look for both modes.
+        Assert.Equal(lined, Pixel(after, (int)line.X, (int)line.Y));
     }
 
     public static TheoryData<bool, int> Modes() => new() { { true, 1440 }, { true, 900 }, { false, 1440 }, { false, 900 } };

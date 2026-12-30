@@ -160,7 +160,7 @@ run (10.56 and 11.63 in the others).
   1 s (two of three runs just under or over it, one at 1.06 s). The same shows headless with a JIT build: 916 to 989 ms
   for a warm open against 184 to 217 ms. A sampled trace of that test put 4.9 s of the UI thread's 9.7 s (six opens) into
   `SKCanvas.DrawRect` of `Themes/Endfield/PageGlows.cs`, the page's dithered gradient and glows. It is the software
-  drawing of this container that pays it; on a graphics card it should be far cheaper, which was not measured (B-25).
+  drawing of this container that pays it; on a graphics card it should be far cheaper, which was not measured (B-25: fixed, see below).
 - **Missed: the size.** Both game themes add 3.55 MiB; the plan allowed 3 (B-24).
 - Idle memory is met: Endfield 7 MB over Curio (medians). The test's own limit of 150 MB fails for both (ts-ahp.38).
 - All grid limits are met. The grid tests draw the grid alone, so the page's gradient is not in them.
