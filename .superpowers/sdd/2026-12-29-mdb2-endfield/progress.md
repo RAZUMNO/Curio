@@ -94,3 +94,7 @@
   ruling 12. App tests 4036 pass, 60 skipped, 1 failed under load (`A_picture_that_takes_long…`, untouched code) and passes alone.
   - For the backlog (Task 8): the keyboard ring is under 3 : 1 on Curio's chosen theme card and chosen light/dark segment, and on Silver
     Palace's chosen theme card.
+- Task 8: complete (280d297, 4ba107b). App tests 4039 pass, 60 skipped, 0 failed; Core 972, Data 1954, Online 184 pass; Media 984 pass, 1
+  failed: `An_apng_frame_that_lasts_for_hours…`, alone too, with this container's ffmpeg 6.1.1 (code unchanged since 0.2.0; B-26).
+  - Start with cold files: Curio 365 to 402 ms, Endfield 996 to 1058 ms at first, 447 to 457 ms now that software drawing composes the page once.
+  - Ruling 13: the two game themes add 3.35 MiB, 0.35 over the plan's limit — what is left is fonts and code that show — reported, B-24.
