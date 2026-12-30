@@ -13,9 +13,12 @@ files, with a native UI and no Electron.
 
 ![The library page in the dark look: folders with cover pictures on the left, the grid, and the selected file with its tags on the right](docs/pictures/library-dark.webp)
 
-Settings has a second theme, Silver Palace, inspired by the game of that name and not connected with its makers:
+Settings has two more themes, Silver Palace and Arknights: Endfield, each inspired by the game of that name and not
+connected with its makers:
 
 ![The library page in the Silver Palace theme: a gilded header with a raven and the file count, the grid on a night blue page, and the selected file in a silver frame](docs/pictures/silver-palace.webp)
+
+![The library page in the Arknights: Endfield theme, dark: the places with their counts in a black header with a yellow Add files button, folders on the left, the grid, and the selected file with its tags on a yellow and grey panel](docs/pictures/endfield.webp)
 
 <details>
 <summary>More pictures: the light look and the Tags page</summary>

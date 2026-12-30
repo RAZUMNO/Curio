@@ -10,6 +10,7 @@ public partial class StartPage : UserControl
         InitializeComponent();
         EnterMark.Attach(this);
         WindowHeight.Follow(this, Behind);
+        Behind.FollowWords(StartColumn);
         FocusPair.Keep(CheckButton, RestartButton);
     }
 }

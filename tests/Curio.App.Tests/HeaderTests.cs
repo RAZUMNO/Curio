@@ -337,7 +337,9 @@ public class HeaderTests
     public async Task Header_snapshots(string key, int width, string variant)
     {
         using var theme = new Theme(key);
-        var prefix = key == "curio" ? "mda-header" : "sp-header";
+        // Endfield's pictures of its header by size are EndfieldHeaderTests'; these, with folders and long numbers, have
+        // names of their own.
+        var prefix = key == "curio" ? "mda-header" : key == "endfield" ? $"ef-{variant}-header-full" : "sp-header";
         var app = Application.Current!;
         var previous = app.RequestedThemeVariant;
         app.RequestedThemeVariant = variant == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
@@ -355,7 +357,8 @@ public class HeaderTests
             Dispatcher.UIThread.RunJobs();
 
             var narrow = width < 1200;
-            Snapshots.Capture(f.Window, key == "curio" ? $"{prefix}-{width}-{variant}" : width == 900 ? "sp-header-low" : $"{prefix}-{width}");
+            Snapshots.Capture(f.Window, key == "curio" ? $"{prefix}-{width}-{variant}" : key == "endfield" ? $"{prefix}-{width}"
+                : width == 900 ? "sp-header-low" : $"{prefix}-{width}");
             // At 900 the long numbers leave no room for the names; everywhere else they show.
             if (key == "curio") Assert.Equal(width > 900, f.Window.GetVisualDescendants().OfType<TextBlock>()
                 .Single(t => t.Classes.Contains("placename") && t.Text == Strings.NavAllFiles).IsEffectivelyVisible);

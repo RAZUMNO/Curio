@@ -21,6 +21,9 @@ public sealed class DialogService(Func<Window?> owner, IToastService? toasts = n
         return await dialog.ShowDialog<bool>(window);
     }
 
+    public async Task<bool> AskFontAsync(FontQuestion question) =>
+        Top() is { } window && await new ConfirmDialog(question).ShowDialog<bool>(window);
+
     public async Task<IReadOnlyList<string>> PickFilesAsync()
     {
         var provider = Top()?.StorageProvider;

@@ -85,6 +85,16 @@ public class InspectorSnapshotTests
     public Task Silver_Palace_empty_panel(RightPaneTab tab, string name) =>
         PanelSnapshots.TakeAsync(tab, ThemeMode.Dark, 1440, 900, name, _ => Task.CompletedTask, theme: "silver-palace");
 
+    [AvaloniaTheory]
+    [InlineData(ThemeMode.Dark, RightPaneTab.Jobs, "ef-dark-panel-jobs-empty")]
+    [InlineData(ThemeMode.Dark, RightPaneTab.Review, "ef-dark-panel-review-empty")]
+    [InlineData(ThemeMode.Dark, RightPaneTab.Check, "ef-dark-panel-check-empty")]
+    [InlineData(ThemeMode.Light, RightPaneTab.Jobs, "ef-light-panel-jobs-empty")]
+    [InlineData(ThemeMode.Light, RightPaneTab.Review, "ef-light-panel-review-empty")]
+    [InlineData(ThemeMode.Light, RightPaneTab.Check, "ef-light-panel-check-empty")]
+    public Task Endfield_empty_panel(ThemeMode mode, RightPaneTab tab, string name) =>
+        PanelSnapshots.TakeAsync(tab, mode, 1440, 900, name, _ => Task.CompletedTask, theme: "endfield");
+
     [AvaloniaFact]
     public async Task Silver_Palace_file_without_a_picture_has_an_empty_frame()
     {

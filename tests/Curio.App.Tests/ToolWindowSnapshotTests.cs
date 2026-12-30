@@ -36,9 +36,13 @@ public class ToolWindowSnapshotTests
     [InlineData(ThemeMode.Dark, false, "mda-peek-dark")]
     [InlineData(ThemeMode.Light, false, "mda-peek-light")]
     [InlineData(ThemeMode.Light, true, "mda-peek-small-light")]
-    public async Task Peek(ThemeMode mode, bool small, string name)
+    [InlineData(ThemeMode.Dark, false, "ef-dark-peek", "endfield")]
+    [InlineData(ThemeMode.Dark, true, "ef-dark-peek-small", "endfield")]
+    [InlineData(ThemeMode.Light, false, "ef-light-peek", "endfield")]
+    [InlineData(ThemeMode.Light, true, "ef-light-peek-small", "endfield")]
+    public async Task Peek(ThemeMode mode, bool small, string name, string key = "curio")
     {
-        App.Themes.Apply("curio", mode);
+        App.Themes.Apply(key, mode);
         try
         {
             await using var f = await ReviewFixture.CreateAsync();
@@ -77,9 +81,13 @@ public class ToolWindowSnapshotTests
     [InlineData(ThemeMode.Light, false, "mda-make-thumbnail-light")]
     [InlineData(ThemeMode.Dark, true, "mda-make-thumbnail-small-dark")]
     [InlineData(ThemeMode.Light, true, "mda-make-thumbnail-small-light")]
-    public async Task Make_thumbnail(ThemeMode mode, bool small, string name)
+    [InlineData(ThemeMode.Dark, false, "ef-dark-make-thumbnail", "endfield")]
+    [InlineData(ThemeMode.Dark, true, "ef-dark-make-thumbnail-small", "endfield")]
+    [InlineData(ThemeMode.Light, false, "ef-light-make-thumbnail", "endfield")]
+    [InlineData(ThemeMode.Light, true, "ef-light-make-thumbnail-small", "endfield")]
+    public async Task Make_thumbnail(ThemeMode mode, bool small, string name, string key = "curio")
     {
-        App.Themes.Apply("curio", mode);
+        App.Themes.Apply(key, mode);
         try
         {
             await using var f = await CheckFixture.CreateAsync();

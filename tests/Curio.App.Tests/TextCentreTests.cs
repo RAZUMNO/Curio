@@ -6,14 +6,18 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Curio.App.Controls;
 using Curio.App.Services;
 using Curio.App.Themes;
+using Curio.App.Themes.Endfield;
 using Curio.App.Views;
 using Curio.Data.Library;
 using Curio.Data.Tests;
+using Curio.Online.Downloads;
+using Curio.Online.Updates;
 using Xunit;
 
 namespace Curio.App.Tests;
@@ -23,12 +27,17 @@ public class TextCentreTests
 {
     private const string Capitals = "HEIT";
 
+    // Endfield with the game's own font in front. No test holds its files: these run only where this variable names a
+    // folder with copies of them.
+    private const string WithGameFont = "endfield, game font";
+    private const string GameFontVariable = "CURIO_GAME_FONT";
+
     private static TheoryData<string, double> At(params double[] scales)
     {
         var data = new TheoryData<string, double>();
-        foreach (var entry in ThemeList.All)
+        foreach (var key in ThemeList.All.Select(entry => entry.Key).Append(WithGameFont))
         {
-            foreach (var scale in scales) data.Add(entry.Key, scale);
+            foreach (var scale in scales) data.Add(key, scale);
         }
 
         return data;
@@ -38,7 +47,10 @@ public class TextCentreTests
 
     // Silver Palace's font stands in the middle at 100 %. Layout and text round to whole device pixels, and at 125 and 150 % both
     // round its capitals up, in a field by up to 1.2 px: its bounds are wider there. In device pixels.
-    private static double? Own(string key, double scale) => key != "silver-palace" ? null : scale switch
+    private static double? Own(string key, double scale) => key == "endfield" && scale == 1.25
+        // Google Sans in the 40 px field reads +0.81 at 125 %.
+        ? 0.85
+        : key != "silver-palace" ? null : scale switch
     {
         1 => OperatingSystem.IsWindows() ? 0.85 : 0.6,
         // "Add files" reads -1.58 on Linux and -1.68 on Windows. Set lower, it would leave the search field's baseline at 150 %.
@@ -51,9 +63,38 @@ public class TextCentreTests
     private static double BodySize => (double)Application.Current!.FindResource("FontSizeBody")!;
 
     // Every test here reads a pack's own font and shapes.
-    private static void InPack(string key) => App.Themes.Apply(key, ThemeMode.System);
+    private static void InPack(string key)
+    {
+        if (key != WithGameFont)
+        {
+            App.Themes.Apply(key, ThemeMode.System);
+            return;
+        }
 
-    private static void Restore() => App.Themes.Apply(ThemeList.Default.Key, ThemeMode.System);
+        var copies = Environment.GetEnvironmentVariable(GameFontVariable);
+        // With the licence: without it the font does not count as downloaded.
+        var names = EndfieldTheme.GameFont.Files.Append(EndfieldTheme.GameFont.Licence)
+            .Select(f => Path.GetFileName(f.Address.AbsolutePath)).ToList();
+        Assert.SkipUnless(names.All(name => File.Exists(Path.Combine(copies ?? "", name))),
+            $"{GameFontVariable} names no folder with the game's font.");
+        var folder = Directory.CreateTempSubdirectory("curio-game-font-").FullName;
+        var own = Directory.CreateDirectory(Path.Combine(folder, EndfieldTheme.GameFont.Key)).FullName;
+        foreach (var name in names) File.Copy(Path.Combine(copies!, name), Path.Combine(own, name));
+        // Never fetches: the files are there.
+        App.Themes.Fonts = new ThemeFonts(folder, new PinnedDownload(ReleaseFeed.NewHandler(), new Version(0, 0, 0)));
+        App.Themes.Apply(EndfieldTheme.ThemeKey, ThemeMode.System);
+        Assert.StartsWith("HarmonyOS Sans", ((FontFamily)Application.Current!.FindResource("ContentControlThemeFontFamily")!).Name);
+    }
+
+    private static void Restore()
+    {
+        App.Themes.Apply(ThemeList.Default.Key, ThemeMode.System);
+        App.Themes.Fonts = null;
+    }
+
+    private static void Report(string what, double scale, IEnumerable<Ink> measured) =>
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            string.Create(CultureInfo.InvariantCulture, $"MEASURE {what} {scale}: {string.Join("; ", measured)}"));
 
     [AvaloniaTheory, MemberData(nameof(Scales))]
     public void Capitals_stand_in_the_middle_of_buttons_and_fields(string key, double scale)
@@ -86,7 +127,9 @@ public class TextCentreTests
 
         try
         {
-            var wrong = Measure(row, scale).Where(m => Math.Abs(m.Offset) > allowed).ToList();
+            var measured = Measure(row, scale);
+            Report(key + " buttons and fields", scale, measured);
+            var wrong = measured.Where(m => Math.Abs(m.Offset) > allowed).ToList();
 
             Assert.True(wrong.Count == 0, string.Join("; ", wrong));
         }
@@ -113,6 +156,7 @@ public class TextCentreTests
             var marked = Measure(row, scale, window => EnterMark.Attach(window));
             var unmarked = Measure([new Button { Name = "main", Content = Capitals, Classes = { "main" } }], scale);
 
+            Report(key + " row", scale, marked);
             Assert.Single(marked.Select(m => m.Baseline).Distinct());
             Assert.Equal(marked[0].Baseline, unmarked[0].Baseline);
         }
@@ -140,12 +184,17 @@ public class TextCentreTests
             var add = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "AddFilesButton");
             var search = window.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "SearchText");
             search.Text = Capitals;
+            // A pack may draw height lines behind "Add files"; here they would be read as the words' ink.
+            foreach (var lines in window.GetVisualDescendants().OfType<Curio.App.Themes.Endfield.ContourLines>())
+                lines.IsVisible = false;
             Dispatcher.UIThread.RunJobs();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             using var frame = window.CaptureRenderedFrame()!;
 
             var button = Read(frame, window, add, scale);
             var field = Read(frame, window, search, scale);
+
+            Report(key + " header", scale, [button, field]);
 
             // One device px apart at 200 %, where that is half a px: a field and a button round their baseline apart.
             Assert.InRange(button.Baseline - field.Baseline, 0, scale == 2 ? 1 : 0);
@@ -177,6 +226,7 @@ public class TextCentreTests
                 new Button { Name = "beside", Content = Capitals, MinHeight = 34, Padding = padding },
             ], scale);
 
+            Report(key + " beside", scale, row);
             Assert.Equal(row[0].Baseline, row[1].Baseline);
         }
         finally
@@ -205,6 +255,10 @@ public class TextCentreTests
         {
             window.Show();
             window.SetRenderScaling(scale);
+            Dispatcher.UIThread.RunJobs();
+            // A pack may draw height lines on a main button; here they would be read as the words' ink.
+            foreach (var lines in window.GetVisualDescendants().OfType<Curio.App.Themes.Endfield.ContourLines>())
+                lines.IsVisible = false;
             Dispatcher.UIThread.RunJobs();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             using var frame = window.CaptureRenderedFrame()!;

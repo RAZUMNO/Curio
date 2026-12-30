@@ -16,6 +16,21 @@ public sealed class FakeDialogService : IDialogService
 
     public bool ConfirmAnswer { get; set; } = true;
 
+    /// <summary>Whether the user asks for the download in the question about a font.</summary>
+    public bool FontAnswer { get; set; }
+
+    /// <summary>Runs while the question about a font is up.</summary>
+    public Action? OnFontQuestion { get; set; }
+
+    public List<FontQuestion> FontQuestions { get; } = [];
+
+    public Task<bool> AskFontAsync(FontQuestion question)
+    {
+        FontQuestions.Add(question);
+        OnFontQuestion?.Invoke();
+        return Task.FromResult(FontAnswer);
+    }
+
     /// <summary>What the user does in the folder name dialog; null cancels it.</summary>
     public Func<FolderNameViewModel, Task>? OnFolderName { get; set; }
 

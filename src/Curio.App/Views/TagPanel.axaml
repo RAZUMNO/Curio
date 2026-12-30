@@ -20,11 +20,12 @@
                 IsVisible="{Binding Row.CanEdit}" />
     </ContextMenu>
     <DataTemplate x:Key="Group" x:DataType="vm:TagPanelGroup">
-      <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" Margin="{StaticResource TagGroupMargin}">
-        <TextBlock x:Name="GroupName" Width="{StaticResource TagGroupColumn}" Text="{Binding Header.Title}"
-                   views:TagColor.Key="{Binding Header.ColorKey}" TextTrimming="CharacterEllipsis"
-                   ToolTip.Tip="{Binding Header.Title}" VerticalAlignment="Top"
-                   Padding="{StaticResource TagGroupNamePadding}" />
+      <Grid Classes="group" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto">
+        <TextBlock x:Name="GroupName" Text="{Binding Header.Title}" views:TagColor.Key="{Binding Header.ColorKey}"
+                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Header.Title}" VerticalAlignment="Top" />
+        <!-- The group's colour as a square before its name, where a pack shows it. -->
+        <Border x:Name="GroupDot" views:TagColor.Key="{Binding Header.ColorKey}" HorizontalAlignment="Left"
+                VerticalAlignment="Top" />
         <ItemsControl Grid.Column="1" ItemsSource="{Binding Shown}" AutomationProperties.Name="{Binding Header.Title}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
@@ -57,10 +58,6 @@
     <Style Selector="TextBlock.secondary">
       <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
-    </Style>
-    <Style Selector="TextBlock#GroupName">
-      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
-      <Setter Property="LineHeight" Value="{StaticResource TagChipHeight}" />
     </Style>
     <Style Selector="Button#MoreTags">
       <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />

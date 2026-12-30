@@ -375,7 +375,7 @@ Restoring the newest backup skips every one from an early test version and then 
 The city picture was left out of the public repository (auto-update spec §5.2, step 1).
 
 **Done when:** MD-b has made a picture that may be public and new drawings that show it, and the Updates section and the
-start page line have their looks in the three game themes.
+start page line have their looks in Blue Archive (Silver Palace and Endfield have them).
 
 ### B-14 · A library in a very long folder path breaks on Windows
 
@@ -423,7 +423,9 @@ starts Curio, or the `start` command of the update program, if it can wait for a
 ### B-19 · Each theme switch keeps a little memory
 
 A switch keeps about 0.3 MB with the file information open, 0.15 MB without (120 switches: +37 MB). No theme packs are held,
-apart from one while a closed panel holds a button (about 1 MB, gone when the panel shows). Suspected: Avalonia 12.2.2 leaves
+apart from one while a closed panel holds a button (about 1 MB, gone when the panel shows). With three themes, switching
+through all of them while such a panel stays closed can hold one old pack for each hidden button: a test that went
+through three in one cycle had 2 to 4 packs alive (MD-b part 2, `ThemeKitTests`, which now tries Endfield by itself). Suspected: Avalonia 12.2.2 leaves
 replaced template parts subscribed. To report upstream:
 
 - After a template is applied again, the old parts keep the frames of the `ControlTheme`'s nested `/template/` styles and
@@ -440,6 +442,47 @@ Scrolling to the tile after the switch is not enough: the way back would then en
 `Switching_themes_keeps_what_is_open` refuses.
 
 **Done when:** a chosen tile that was wholly in view is so after a switch, and switching back ends where it began.
+
+### B-21 · Curio and Silver Palace: the keyboard outline is hard to see on the chosen theme and light/dark choice
+
+From the last review of the Endfield theme. The outline is under 3 : 1 on Curio's chosen theme card and chosen segment of
+its **Light or dark** box (both modes), and on Silver Palace's chosen theme card. Endfield is fixed. `DialogTabTests`
+lists these as exceptions (`Reported`).
+
+**Done when:** the outline is at least 3 : 1 there and the exceptions are gone.
+
+### B-22 · The header's tools move when the Check count arrives late
+
+The count comes from a check that runs in the background. When it arrives, the right-aligned tools (Jobs … Settings) grow
+and the labels left of it move, under the pointer too. Seen in Endfield's header; the reading of the code says any header
+that shows the count can do it. It also made a readability test fail under load (fixed in the test).
+
+**Done when:** a count that arrives after the header is shown moves nothing, or room is kept for it.
+
+### B-23 · Endfield at 900 px: four numbers of a million overlap the search box
+
+With all four places at 1,000,000 and a window 900 px wide, the search box overlaps the last place. At 900 px and 125 %
+the places are crowded with any numbers. `EndfieldHeaderTests` covers one million in Tags and half a million elsewhere.
+
+**Done when:** nothing overlaps with four numbers of a million at 900 px, at 100 and 125 %.
+
+### B-24 · The two game themes add 3.35 MiB to the app, not at most 3
+
+Measured 2026-12-30 (`docs/benchmarks/md-look.md`, "Endfield after the start and size fixes"): the Linux app without symbols
+is 74.83 MiB against 71.48 before Silver Palace: Silver Palace as released in 0.2.0 takes 1.93 MiB and Endfield now 1.42 MiB.
+Endfield's height lines were stored with 16 levels and Google Sans' kerning tables packed; what is left of it is its four
+weights of Google Sans (0.56 MiB), all used, the lines' picture (0.11 MiB), a preview picture (0.04 MiB) and code.
+Blue Archive brings a picture and two fonts on top. The whole app's limit is ts-sla.
+
+**Done when:** the themes are within 3 MiB, or the user has set another limit.
+
+### B-26 · The APNG frame that lasts for hours makes no loop with ffmpeg 6.1.1
+
+`PreviewLoopIntegrationTests.An_apng_frame_that_lasts_for_hours_is_cut_at_10_seconds_in_time` fails in the cloud
+container, also alone: after 20 s there is no loop. The test ran with the container's ffmpeg 6.1.1, not the one Curio
+ships. Seen 2026-12-30 while finishing MD-b part 2; `Curio.Media` and its tests were as in 0.2.0. Not looked into.
+
+**Done when:** the test passes in the container, or is skipped there for a stated reason.
 
 ## Priority 4: maybe
 

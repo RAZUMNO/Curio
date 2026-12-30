@@ -23,6 +23,7 @@ app; the full licence texts are in `licenses/`, and [where each comes from](#whe
 | Golos Text typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/golos-text-ofl.txt` | https://github.com/googlefonts/golos-text |
 | Inter typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/inter-ofl.txt` | https://github.com/rsms/inter |
 | EB Garamond typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/eb-garamond-ofl.txt` | https://github.com/octaviopardo/EBGaramond12 |
+| Google Sans typeface | in `Curio.exe` | `src/Curio.App/Assets/Fonts` ([Fonts](#fonts)) | SIL Open Font License 1.1: `licenses/google-sans-ofl.txt` | https://github.com/googlefonts/googlesans |
 | Velopack | in `Curio.exe` | NuGet `Velopack` | MIT: `licenses/velopack.txt` | https://github.com/velopack/velopack |
 | Velopack's installer and updater, with their Rust crates and the WebView2 loader ([below](#velopacks-programs)) | `Setup.exe`, `Update.exe`, the start stub | the same version as NuGet `Velopack` (the `vpk` tool) | MIT and others: `licenses/velopack.txt`, `licenses/velopack-crates.txt`, `licenses/rust-crates-missing.txt`, `licenses/webview2.txt`, `licenses/webview2-notice.txt`, `licenses/rust-mit.txt`, `licenses/rust-apache.txt`, `licenses/rust-copyright.txt`, `licenses/mpl-2.0.txt` | https://github.com/velopack/velopack |
 | CommunityToolkit.Mvvm | in `Curio.exe` | NuGet `CommunityToolkit.Mvvm` | MIT: `licenses/communitytoolkit.txt`, `licenses/communitytoolkit-notices.txt` | https://github.com/CommunityToolkit/dotnet |
@@ -36,8 +37,12 @@ Silver Palace's raven (`Assets/Themes/silver-raven.png`) is the silhouette of a 
 1883) drew for "The Raven", 1875; it is in the public domain by age. Its other pictures (`silver-gold.jpg`, `silver-night.jpg`,
 `silver-sky.jpg` and `silver-plate.webp` in `Assets/Themes`) and its icons were made for Curio by the scripts in
 `docs/design/icon`.
-The themes named after games, today Silver Palace, are inspired by them and are not connected with the games or their
-makers. No picture or logo of a game is in Curio, and its fonts are all under the SIL Open Font License.
+Endfield's height lines (`Assets/Themes/endfield-contour.png`) and its icons were made for Curio.
+The themes named after games, today Silver Palace and Arknights: Endfield, are inspired by them and are not connected with the games or their
+makers. No picture or logo of a game is in Curio, and the fonts it contains are all under the SIL Open Font License.
+
+**HarmonyOS Sans is not part of Curio.** The Endfield theme offers it for download, and Curio fetches it only when you
+ask ([how](#harmonyos-sans-on-request)).
 
 ## Inside `libvips-42.dll`
 
@@ -122,6 +127,7 @@ Every file is the project's own, unchanged but for line ends, except three colle
 | `licenses/golos-text-ofl.txt` | commit 4675bc9 (no tags) | https://raw.githubusercontent.com/googlefonts/golos-text/4675bc94a323a730ffe6d26748e84d4daccca7a0/OFL.txt |
 | `licenses/inter-ofl.txt` | google/fonts commit d50d12f | https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/inter/OFL.txt |
 | `licenses/eb-garamond-ofl.txt` | google/fonts commit d50d12f | https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/ebgaramond/OFL.txt |
+| `licenses/google-sans-ofl.txt` | google/fonts commit d50d12f | https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/googlesans/OFL.txt |
 | `licenses/velopack.txt` | 1.2.161 | https://raw.githubusercontent.com/velopack/velopack/1.2.161/LICENSE |
 | `licenses/velopack-crates.txt` | Velopack 1.2.161 | https://crates.io, by `scripts/rust-licences.py`; crates without a licence file: [below](#crates-without-a-licence-file) |
 | `licenses/webview2.txt`, `licenses/webview2-notice.txt` | 1.0.3650.58, the SDK of `webview2-com-sys` 0.39.1 | https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3650.58 |
@@ -199,3 +205,32 @@ same way; the licence reserves no name.
 |---|---|
 | `EBGaramond-400.ttf` | `c0667a12f8e474f962164cfb4b990cb53c5a124d3147d86d0b3f87f8b84fe4ba` |
 | `EBGaramond-500.ttf` | `b4139a9c1b635ba7ddc4c6042e17700a63ae5e3714b6d9b931603b6e3f5bcdf7` |
+
+**Google Sans 14.000.** Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans). Cut by
+`docs/design/icon/cut-font.py` to Latin, Greek, Cyrillic, punctuation and signs, with the kerning tables packed
+more closely (the same adjustments), otherwise unchanged; the licence reserves no name. The source files are those Google Fonts serves (their SHA-256 in the last column).
+
+| File | SHA-256 | Source file's SHA-256 |
+|---|---|---|
+| `GoogleSans-400.ttf` | `38aca6ac14dc2d537c99375bd11304a148f39ff11c57e19735a9835afe35f362` | `76c68aca8b2191521031d36621b19380cd248b614aff5b75984c2158cd251b6a` |
+| `GoogleSans-500.ttf` | `e6b0c20b8f356403faf4984ff3afad2728f9ce1162faceebd976e1e06d5626f9` | `4d6fb537efc4fd169ff6779cff64b3be9fe375dc8451a03bbcc171ad72f20029` |
+| `GoogleSans-600.ttf` | `5a907ed7afa7ee4c6b505c991c896e34e4fe3645fbb521c789a0f88041f42084` | `421165bde8e945d07ef5b3ef4954f1bcc33e03a2bf7d07000b854554317cdf73` |
+| `GoogleSans-700.ttf` | `dfb24f6cba93b7b6eccce2ed737b437629e55d0b919d4d3853218a372644d478` | `68092940b2cfa0ced959ee66fba3a24247f9b28f6c308b920e8744e4380ddd77` |
+
+### HarmonyOS Sans, on request
+
+Copyright Huawei Device Co., Ltd. It is under Huawei's own licence, the HarmonyOS Sans Fonts License Agreement, which is
+not an open-source licence: it allows the font to be used and passed on unchanged, with a prominent notice where it is
+used, and forbids changing it. Curio does not contain it and does not pass it on. On request it downloads three files of
+the font and its licence from the OpenHarmony project's release 4.0:
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| [`fonts/HarmonyOS_Sans_Regular.ttf`](https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v4.0-Release/fonts/HarmonyOS_Sans_Regular.ttf) | 146,616 | `4f00c7e80329238d0b6fc58e5c829c4086432ba9fa1a8c5ca3da9a0442ce0452` |
+| [`fonts/HarmonyOS_Sans_Medium.ttf`](https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v4.0-Release/fonts/HarmonyOS_Sans_Medium.ttf) | 146,164 | `f6b009d07d8d894d55eadeb7080b4916c3a2c83ff3ee60bbe851e6698d73bafd` |
+| [`fonts/HarmonyOS_Sans_Bold.ttf`](https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v4.0-Release/fonts/HarmonyOS_Sans_Bold.ttf) | 145,860 | `7f973862c42353c9cc372dc2ae891d12c9ea5fe2a01b449adaf1eade9b469b47` |
+| [`LICENSE_Fonts`](https://raw.gitcode.com/openharmony/global_system_resources/raw/OpenHarmony-v4.0-Release/LICENSE_Fonts) | 3,352 | `327e0147d4a3ca2d89e81abce45b210576b0f9fe2b29d900f64b58039f12a102` |
+
+They are kept in `fonts/harmonyos-sans` beside the app's settings and drawn with exactly as they are: Curio changes no
+byte of them, neither on disk nor in memory. The licence is in the same folder as long as a file of the font is (its
+clause 4). Settings names the font while it is used.

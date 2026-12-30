@@ -7,6 +7,9 @@ public interface IDialogService
     /// <param name="cancelByDefault">Enter answers no: for a question whose yes cannot be undone.</param>
     Task<bool> ConfirmAsync(string title, string message, string confirmText, bool cancelByDefault = false, bool danger = false);
 
+    /// <summary>The question about a theme's font; true when the user asked for the download. Esc is the other answer.</summary>
+    Task<bool> AskFontAsync(FontQuestion question);
+
     /// <summary>
     /// The local paths of the picked files (an empty list when cancelled or nothing was picked). An item without a local
     /// path is an empty string, so that the caller can say how many were skipped.
@@ -49,6 +52,10 @@ public interface IDialogService
     /// <summary>Shows the progress of a files-root move; completes when the window closed.</summary>
     Task ShowMoveProgressAsync(ViewModels.MoveFilesRootViewModel vm);
 }
+
+/// <summary>What <see cref="IDialogService.AskFontAsync"/> shows: a yes/no question with a link to the licence.</summary>
+public sealed record FontQuestion(
+    string Title, string Message, string ConfirmText, string CancelText, string LinkText, Func<Task> OpenLink);
 
 /// <summary>One button of a toast: <see cref="Run"/> runs when it is pressed, and the toast closes after it.</summary>
 public sealed record ToastAction(string Label, Func<Task> Run)

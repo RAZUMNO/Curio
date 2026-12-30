@@ -46,7 +46,7 @@
     <!-- The button beside a field is as high as the field. -->
     <Style Selector="Button.beside">
       <Setter Property="MinHeight" Value="{StaticResource FieldHeight}" />
-      <Setter Property="Padding" Value="{StaticResource BesideButtonPadding}" />
+      <Setter Property="Padding" Value="{DynamicResource BesideButtonPadding}" />
       <Setter Property="Margin" Value="{StaticResource TagRowColumnMargin}" />
     </Style>
     <Style Selector="TextBox.number">
@@ -83,8 +83,12 @@
             <Border Name="Card" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
                     BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="{StaticResource HairlineBorderThickness}"
                     Padding="{StaticResource ThemeCardPadding}">
-              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
-                                ContentTemplate="{TemplateBinding ContentTemplate}" />
+              <Panel>
+                <!-- What a theme puts on the card, under its picture. -->
+                <TemplatedControl x:Name="ThemeArt" Classes="surfaceArt" />
+                <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                  ContentTemplate="{TemplateBinding ContentTemplate}" />
+              </Panel>
             </Border>
             <Panel Name="Chosen" IsVisible="False" IsHitTestVisible="False">
               <Border BorderBrush="{DynamicResource AccentBrush}" BorderThickness="{StaticResource ThemeCardFrameThickness}"
@@ -185,6 +189,18 @@
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
+          </StackPanel>
+          <!-- The font the picked theme offers for download. One button for all it can do, so that the focus stays. -->
+          <StackPanel x:Name="FontRow" Spacing="{StaticResource Space2}" IsVisible="{Binding Appearance.HasFont}">
+            <TextBlock x:Name="FontText" Classes="note" Text="{Binding Appearance.FontText}"
+                       AutomationProperties.LiveSetting="Polite" />
+            <ContentControl x:Name="FontProblem" Classes="problem" Content="{Binding Appearance.FontProblem}"
+                            IsVisible="{Binding Appearance.FontProblem, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+            <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space4}">
+              <Button x:Name="FontButton" Content="{Binding Appearance.FontButtonText}" Command="{Binding Appearance.FontCommand}" />
+              <Button x:Name="FontLicenceButton" Classes="link" Content="{x:Static res:Strings.FontLicenceRead}"
+                      Command="{Binding Appearance.FontLicenceCommand}" VerticalAlignment="Center" />
+            </StackPanel>
           </StackPanel>
           <StackPanel Spacing="{StaticResource Space2}">
             <WrapPanel ItemSpacing="{StaticResource Space4}" LineSpacing="{StaticResource Space2}">

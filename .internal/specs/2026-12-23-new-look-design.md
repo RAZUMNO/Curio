@@ -111,10 +111,13 @@ Rules:
 |---|---|---|
 | Curio | Golos Text 400, 500, 600, 700 | same |
 | Silver Palace | Inter 400, 500, 600, 700 (until 2026-12-29 Ysabeau Office) | EB Garamond 400, 500 (Oranienbaum) |
-| Arknights: Endfield | Onest 400, 500, 600, 700, 800 | same; the CURIO lettering is drawn as shapes |
+| Arknights: Endfield | Google Sans 400, 500, 600, 700 (until 2026-12-29 Onest). On request the game's own HarmonyOS Sans is downloaded and takes its place (U, 2026-12-29) | same; the CURIO lettering is drawn as shapes |
 | Blue Archive | M PLUS 1p 500, 700, 800, 900 | same; "Curio" and the big number in Russo One, slanted |
 
-- All are SIL Open Font License, embedded in the app and listed in `THIRD-PARTY.md`. All have Latin and Cyrillic
+- HarmonyOS Sans (not an open licence, and it forbids changing the font) is never in the app: three pinned files of
+  OpenHarmony 4.0, Regular, Medium and Bold, fetched only on request, checked before each load and drawn with byte for
+  byte; 600 is drawn by Bold. While it is in use the pack sets a few paddings for its line (MD-b Task 6).
+- All embedded fonts are SIL Open Font License, embedded in the app and listed in `THIRD-PARTY.md`. All have Latin and Cyrillic
   (checked 2026-12-23). For other scripts, every font list ends with the Windows UI fonts.
 - M PLUS 1p is 1.7 MB per weight because of its kanji. Ship a cut of Latin, Greek, Cyrillic, kana and punctuation
   (0.27 MB per weight, measured); kanji come from Windows. **Do not cut Russo One**: its name is
@@ -313,9 +316,10 @@ What must be kept. The numbers are in the boards.
   them (U).
 - Add files is a yellow pill with a ringed plus and a dark menu disc. The Jobs … Settings row is one hatched pill with
   round discs.
-- Section headings: a dark hatched bar with a **straight** yellow block at its left edge. No tilted yellow marks (U).
+- Section headings: as the game's, a short **straight** yellow bar at the left, yellow words (light: black) and a thin line
+  under them that ends in short dashes. No tilted yellow marks (U). (Until 2026-12-29 a dark hatched bar.)
 - Yellow means "the main action" or "the file you picked". The open folder is marked white (light: black).
-- Progress: a yellow bar at the left edge and a big number.
+- Progress bars: bracketed ends, the bar between them, a tick at each fifth.
 - Never: the game's logo, made-up technical text, a bird (U).
 
 **Blue Archive** (`blue-archive-day`, `blue-archive-night`)
@@ -494,7 +498,7 @@ overrule any of them).
 ## Build amendments (MD-b)
 
 What Silver Palace, the second theme, built differently from the text above (**(C)** unless marked; the user can overrule
-any of them). Endfield and Blue Archive follow with plans of their own.
+any of them). Blue Archive follows with a plan of its own; Endfield's part is below Silver Palace's.
 
 **Theme kit and Settings**
 - Text sizes are each pack's, not shared (§5.1).
@@ -537,13 +541,43 @@ any of them). Endfield and Blue Archive follow with plans of their own.
 - The Tags page keeps its table (§7), on a dark plate.
 - The horizon also shows on the Start and Opening pages in high windows.
 
+**Arknights: Endfield** (version 0.3.0; **(U)** where marked)
+- Look: after the game's menus, measured on screenshots (plan `2026-12-29-mdb2-endfield.md`), not after §9's first
+  drawings. Panels and edged rows have faint height lines; the page is a dark gradient with soft glows, drawn by the pack
+  with dithering so that it shows no bands. Behind the header, the Start and Opening pages and the empty pages lies the
+  round black screen: dots, thin circles, a broken white ring, crosses.
+- Font: Google Sans is built in, cut to Latin, Greek, Cyrillic and signs; the game's HarmonyOS Sans comes on request
+  (**(U)**, §5.3).
+- Header: a place's icon stands in a box of 46 px, about twice as high as its key cap. Below 1200 px of width the lower
+  row (Jobs … Settings) is discs without words, below 1040 the places lose their names, and in a window under 700 px high
+  the header is 92 px instead of 116. Where one row is too narrow, Add files moves down beside the tools, and at last loses
+  its words. "Add files" is 15 Medium.
+- Main button: height lines from 45 % of its width; the second outline, yellow (light: black), marks the button Enter
+  presses. Add files has its lines at the left.
+- Yellow words are only headings in the dark mode; in the light mode they are black. The open place in the light mode has
+  a black key cap and a bold name.
+- Tiles are 218 high, rows 234 apart; the picked one has a 3 px ring after a 2 px gap and a yellow bar. Pictures fill or
+  stay whole as in §8, not all cropped as drawn.
+- File information: the name without its ending on a black strip of up to three lines (38 px for one line), a line, then
+  the full name. No pink, mint and yellow line there (**(U)**: in one place only).
+- The segment track is darker than the game's, so that its words stay readable. No dash, chevron or other made-up mark
+  on buttons.
+- Tags page: the table of §7 in edged rows; group names keep their colours; a chosen row is lighter (light: darker) with a
+  white (black) bar.
+- Dialogs: a yellow band with height lines, 470 wide where others are narrower, buttons 40 high.
+- Start page: the drawn lettering CURIO is the page's title, its column centred on the round screen. The header's strip is
+  see-through there.
+- The panes' first widths are 240 and 336, against 220 and 316 elsewhere.
+
 ## What a new theme pack must supply
 
-From `ThemePack`, `TokenKeys` and the two packs as they are after Silver Palace.
+From `ThemePack`, `TokenKeys` and the three packs as they are after Endfield.
 
 1. **A class from `ThemePack`** in `Themes/<Name>/`: `Key`, `HasLight` (false hides the header's theme button and keeps
    the pack dark), `TilePainter` (set by a property initializer: the base constructor reads it), `CreateHeader()`,
-   `CreatePreviewFrame()`, and `Release()` if it decodes or draws pictures.
+   `CreatePreviewFrame()`, and `Release()` if it decodes or draws pictures. It may also give `OptionalFont` (a font that
+   is downloaded on request: key, family, pinned files and licence) and then `Fit(bool)`, which sets the paddings that
+   keep words in the middle while that font is in use.
 2. **Its XAML**, as `CurioTheme.axaml`: merged tokens, icons and folder icon; the `LogoTemplate` data template;
    `StyleInclude Base/Base.axaml` first, its own styles, `Base/Enter.axaml` last. A `ThemeEntry` in `ThemeList` (key,
    name in `Strings.resx`, `HasLight`, picture, how to make the pack).
@@ -552,11 +586,13 @@ From `ThemePack`, `TokenKeys` and the two packs as they are after Silver Palace.
 4. **Every `TokenKeys.Brushes`** (the message's and the start page's name among them), in Light and Dark unless the theme
    is dark only, passing `TokenKeys.Pairs`.
 5. **Every `TokenKeys.Fills`** (main buttons, sidebar, page, panels): solid, gradient or see-through. Every stop of the
-   main buttons' fill is checked against the text on it.
+   main buttons' fill is checked against `OnAccentFillBrush`, the words on it (`OnAccentBrush` is for marks and ticks on
+   `AccentBrush`).
 6. **Every `TokenKeys.TextMetrics`**: the text sizes and line heights, the headings' font and weight.
 7. **Every `TokenKeys.PackMetrics`** that the class does not set from its painter: the font
    (`ContentControlThemeFontFamily`), `GridPadding`, the radii, `PageSidebarReach`, `RaisedShadow`, the start logo's two
-   sizes.
+   sizes, `BesideButtonPadding` (a button beside a field, which depends on the font), `SidebarWidth` and
+   `InspectorWidth` (the side panes' first widths).
 8. **Every `TokenKeys.Icons`**: stroked geometries on a 20 grid. Where only `ThemeIcon` draws a key, a `FilledIcon`
    (filled, on a grid of its own) may stand instead; placeholders and window buttons stay stroked.
 9. **Every `TokenKeys.Pictures`**: `LogoTemplate` and the six empty-page geometries. The app icon is not a pack's.
@@ -574,6 +610,14 @@ From `ThemePack`, `TokenKeys` and the two packs as they are after Silver Palace.
     (`CardStack`) and the count.
 
 Optional, only where it draws differently:
+- Marks round the sidebar's headings (`TemplatedControl.headingMark`) and the line under the file's name
+  (`TemplatedControl#NameRule`): Base gives both an empty template, so that no pack keeps another's.
+- Slots for height lines or other art on larger surfaces (`TemplatedControl.surfaceArt`: theme cards and sections of
+  Settings, the Tags page's strip of rules and group editor): no look without a pack's template.
+- Dialogs: the classes `narrow` (a dialog of the common width) and `message` (its question), to draw them wider or
+  larger; `bands` for the Settings window.
+- Parts that Base hides and a pack may show: the message's diamond, the tag groups' dot, the file's full name.
+- The sizes and margins of the Start and Opening pages: plain styles in `Base/Base.axaml` that a pack overrides.
 - A control's shape, by giving a `ControlTemplate` of that key and keeping its part names: `ButtonTemplate`,
   `SwitchTemplate`, `TextBoxTemplate`, `ComboBoxTemplate`, `CheckBoxTemplate`, `SliderTemplate`, `SliderFillTemplate`,
   `SliderThumbTemplate`, `ListBoxItemTemplate`, `SegmentTemplate`, `ExpanderTemplate`, `ExpanderHeaderTemplate`,

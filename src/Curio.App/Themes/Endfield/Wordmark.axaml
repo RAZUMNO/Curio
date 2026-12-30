@@ -1,0 +1,16 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:res="using:Curio.App.Resources">
+  <!-- The drawn lettering CURIO, on a canvas of 184 x 44 (docs/design/boards/endfield-dark.html). -->
+  <StreamGeometry x:Key="EndfieldLetters">F0 M7 0H38L31 12H12V32H31L38 44H7L0 37V7Z M43 0H55V32H69V0H81V37L74 44H50L43 37Z M86 0H117L124 7V23L119 28L124 44H111L107 30H98V44H86Z M98 11H112V20H98Z M129 0H141V44H129Z M153 0H170L184 14V37L177 44H153L146 37V7Z M158 12H167L172 17V32H158Z</StreamGeometry>
+
+  <!-- The start page's mark and name in one: the lettering, in the colour of the app's name. -->
+  <DataTemplate x:Key="LogoTemplate">
+    <Viewbox AutomationProperties.Name="{x:Static res:Strings.AppTitle}" AutomationProperties.AccessibilityView="Control"
+             AutomationProperties.ControlTypeOverride="Text" AutomationProperties.HeadingLevel="1">
+      <Canvas Width="184" Height="44">
+        <Path Data="{DynamicResource EndfieldLetters}" Fill="{DynamicResource StartNameBrush}" />
+      </Canvas>
+    </Viewbox>
+  </DataTemplate>
+</ResourceDictionary>

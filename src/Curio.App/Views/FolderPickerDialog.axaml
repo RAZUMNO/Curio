@@ -7,7 +7,7 @@
                     x:Class="Curio.App.Views.FolderPickerDialog"
                     x:DataType="vm:FolderPickerViewModel"
                     Title="{x:Static res:Strings.FoldersPickerTitle}"
-                    Width="{StaticResource DialogWidth}">
+                    Classes="narrow">
   <Window.Styles>
     <!-- The keys stay in the box: the rows take no focus. -->
     <Style Selector="ListBox#PickerList > ListBoxItem" x:DataType="vm:FolderPickerRow">

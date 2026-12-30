@@ -187,12 +187,16 @@ public class GridSnapshotTests
         }
     }
 
-    // Silver Palace's tile in every state, side by side: top row plain, hovered, selected, selected and focused, focused;
+    // Each game theme's tile in every state, side by side: top row plain, hovered, selected, selected and focused, focused;
     // then the badges, a picture shown whole, a selected neighbour pair, no name, loading, missing and broken files.
     [AvaloniaTheory]
     [InlineData("sp-tiles", 1.0)]
     [InlineData("sp-tiles-150", 1.5)]
-    public async Task Silver_Palaces_tiles_in_every_state(string snapshot, double scale)
+    [InlineData("ef-dark-tiles", 1.0, "endfield")]
+    [InlineData("ef-light-tiles", 1.0, "endfield", ThemeMode.Light)]
+    [InlineData("ef-dark-tiles-150", 1.5, "endfield")]
+    public async Task A_themes_tiles_in_every_state(string snapshot, double scale, string key = "silver-palace",
+        ThemeMode mode = ThemeMode.Dark)
     {
         string[] samples = ["shower", "tiger", "coral", "fuji", "flowers", "fox", "helmet", "court", "crow", "takigawa", "redon"];
         var thumbs = samples.Select(name =>
@@ -201,7 +205,7 @@ public class GridSnapshotTests
                 height: 512, size: Enums.Size.Down);
             return image.WebpsaveBuffer();
         }).ToArray();
-        App.Themes.Apply("silver-palace", ThemeMode.Dark);
+        App.Themes.Apply(key, mode);
         try
         {
             using var f = new HostFixture();

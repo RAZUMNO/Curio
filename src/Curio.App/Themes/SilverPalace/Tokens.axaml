@@ -19,6 +19,7 @@
   <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF9EB2D3" />
   <SolidColorBrush x:Key="AccentBrush" Color="#FFEBCF8C" />
   <SolidColorBrush x:Key="OnAccentBrush" Color="#FF101727" />
+  <SolidColorBrush x:Key="OnAccentFillBrush" Color="#FF101727" />
   <SolidColorBrush x:Key="ShadeBrush" Color="#B304080E" />
   <SolidColorBrush x:Key="FocusBrush" Color="#FFFFF1C4" />
   <SolidColorBrush x:Key="DangerBrush" Color="#FFF5A08C" />
@@ -179,6 +180,12 @@
 
   <x:Double x:Key="PageSidebarReach">0</x:Double>
 
+  <!-- The library page's side panes, until a splitter is dragged. -->
+  <GridLength x:Key="SidebarWidth">220</GridLength>
+  <GridLength x:Key="InspectorWidth">316</GridLength>
+
   <!-- With TilePadding round each tile: 16 from the sides and the top, room for a selected tile's curls in the first row. -->
   <Thickness x:Key="GridPadding">12,12,12,16</Thickness>
+  <!-- A button as high as the field beside it: the field's extra px below, so that both have one baseline. -->
+  <Thickness x:Key="BesideButtonPadding">18,0,18,1</Thickness>
 </ResourceDictionary>

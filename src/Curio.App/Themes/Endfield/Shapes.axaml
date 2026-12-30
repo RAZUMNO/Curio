@@ -1,0 +1,428 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ctl="using:Curio.App.Controls"
+                    xmlns:ef="using:Curio.App.Themes.Endfield"
+                    xmlns:views="using:Curio.App.Views">
+  <!-- The controls that have a shape of their own here. Their looks by state are plain styles (EndfieldTheme.axaml). -->
+
+  <!-- A button: Base's, with the height lines that a main button and the Enter-marked one show on their right half, and
+       the second outline as the drawing has it, 2 wide after a gap of 2. -->
+  <ControlTemplate x:Key="ButtonTemplate" TargetType="Button">
+    <Panel Name="Root">
+      <ContentPresenter Name="PART_ContentPresenter" Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
+                        Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                        Foreground="{TemplateBinding Foreground}" RecognizesAccessKey="True"
+                        HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                        VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+      <Border Name="LinesClip" CornerRadius="{TemplateBinding CornerRadius}" ClipToBounds="True" IsHitTestVisible="False"
+              IsVisible="False">
+        <ef:ContourLines Ink="{DynamicResource OnAccentFillBrush}" Origin="-300,-90" Zoom="0.41" Opacity="0.28">
+          <ef:ContourLines.OpacityMask>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+              <!-- From behind the words on, as the game has them; faint enough to leave the words readable. -->
+              <GradientStop Offset="0.45" Color="#00000000" />
+              <GradientStop Offset="0.85" Color="#FF000000" />
+            </LinearGradientBrush>
+          </ef:ContourLines.OpacityMask>
+        </ef:ContourLines>
+      </Border>
+      <Border Name="Shade" CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False" />
+      <Border Name="EnterOutline" Margin="-4" BorderThickness="2" BorderBrush="{DynamicResource FocusBrush}"
+              CornerRadius="{DynamicResource EnterRadius}" IsVisible="False" IsHitTestVisible="False" />
+    </Panel>
+  </ControlTemplate>
+
+  <!-- The white pill of the game's menus. The whole theme, not Base's with styles over it: a style would reach the buttons
+       inside other controls too (a tag chip's). Disabled and hovered are the button's own, not its parts'. -->
+  <ControlTheme x:Key="{x:Type Button}" TargetType="Button">
+    <Setter Property="Template" Value="{DynamicResource ButtonTemplate}" />
+    <Setter Property="Background" Value="{DynamicResource PillBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource PillTextBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PillLineBrush}" />
+    <Setter Property="BorderThickness" Value="{StaticResource HairlineBorderThickness}" />
+    <Setter Property="CornerRadius" Value="100" />
+    <Setter Property="Padding" Value="18,0.5,18,0" />
+    <Setter Property="MinHeight" Value="{StaticResource ButtonHeight}" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+
+    <Style Selector="^:pointerover">
+      <Setter Property="Background" Value="{DynamicResource PillHoverBrush}" />
+    </Style>
+    <Style Selector="^:pressed">
+      <Setter Property="Background" Value="{DynamicResource PillPressedBrush}" />
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
+
+    <!-- Yellow: the main action. Hover and press only shade it (styles). The line round it is in its fill's colour and
+         as wide on every side: with sides of unlike width Avalonia draws a pill's ends as half ellipses. -->
+    <Style Selector="^.main">
+      <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnAccentFillBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentFillBrush}" />
+    </Style>
+    <Style Selector="^.danger">
+      <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnDangerBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
+    </Style>
+
+    <Style Selector="^.quiet">
+      <Setter Property="Padding" Value="14,0.5,14,0" />
+      <Setter Property="MinHeight" Value="{StaticResource QuietButtonHeight}" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}" />
+    </Style>
+
+    <!-- What stands on a surface without a pill: icon buttons, links, the window's buttons, and the buttons of a view that
+         have a fill of their own (Base.axaml) or none. -->
+    <Style Selector="^.icon, ^.link, ^.caption, ^.token, ^.fix, ^.group, ^.arrow, ^.quiet.danger">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+      <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}" />
+    </Style>
+    <Style Selector="^.icon:pointerover, ^.caption:pointerover, ^.token:pointerover, ^.group:pointerover, ^.arrow:pointerover, ^.quiet.danger:pointerover">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    </Style>
+    <Style Selector="^.icon:pressed, ^.caption:pressed, ^.token:pressed, ^.group:pressed, ^.arrow:pressed, ^.quiet.danger:pressed">
+      <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+    </Style>
+    <Style Selector="^.icon">
+      <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="MinHeight" Value="{StaticResource IconButtonSize}" />
+      <Setter Property="MinWidth" Value="{StaticResource IconButtonSize}" />
+    </Style>
+    <Style Selector="^.token, ^.fix, ^.group">
+      <Setter Property="CornerRadius" Value="{DynamicResource SmallRadius}" />
+    </Style>
+    <Style Selector="^.quiet.danger">
+      <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+    </Style>
+    <Style Selector="^.caption">
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="Width" Value="{StaticResource CaptionButtonWidth}" />
+      <Setter Property="Height" Value="{StaticResource CaptionButtonHeight}" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Cursor" Value="Arrow" />
+    </Style>
+    <Style Selector="^.close:pointerover">
+      <Setter Property="Background" Value="{DynamicResource CloseHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnCloseBrush}" />
+    </Style>
+    <Style Selector="^.close:pressed">
+      <Setter Property="Background" Value="{DynamicResource ClosePressedBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnCloseBrush}" />
+    </Style>
+    <Style Selector="^.link">
+      <Setter Property="Foreground" Value="{DynamicResource LinkBrush}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource ItemRadius}" />
+      <Setter Property="Padding" Value="{StaticResource NoBorderThickness}" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+  </ControlTheme>
+
+  <!-- A slider: a thin white (light: black) track and the game's disc with a ring. -->
+  <ControlTemplate x:Key="SliderTemplate" TargetType="Slider">
+    <Panel Name="Root" Background="Transparent">
+      <Track Name="PART_Track" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+             Value="{TemplateBinding Value, Mode=TwoWay}" Orientation="{TemplateBinding Orientation}"
+             IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
+        <Track.DecreaseButton>
+          <RepeatButton Name="PART_DecreaseButton" Theme="{StaticResource SliderFill}" Background="{DynamicResource OnBrush}" />
+        </Track.DecreaseButton>
+        <Track.IncreaseButton>
+          <RepeatButton Name="PART_IncreaseButton" Theme="{StaticResource SliderFill}" Background="{DynamicResource SwitchOffBrush}" />
+        </Track.IncreaseButton>
+        <Thumb Theme="{StaticResource SliderThumb}" />
+      </Track>
+    </Panel>
+  </ControlTemplate>
+  <ControlTemplate x:Key="SliderThumbTemplate" TargetType="Thumb">
+    <Border Name="Dot" CornerRadius="{DynamicResource SliderThumbRadius}" Background="{DynamicResource OnBrush}"
+            BorderBrush="{DynamicResource SurfaceRaisedBrush}" BorderThickness="2" />
+  </ControlTemplate>
+
+  <!-- A scroll bar: a thin track, and on it a bar 4 wide. -->
+  <ControlTemplate x:Key="ScrollThumbTemplate" TargetType="Thumb">
+    <Border Background="Transparent">
+      <Border Name="Bar" Margin="3" CornerRadius="{DynamicResource ScrollThumbRadius}" Background="{DynamicResource ScrollThumbBrush}" />
+    </Border>
+  </ControlTemplate>
+  <ControlTemplate x:Key="ScrollBarTemplate" TargetType="ScrollBar">
+    <Panel Background="Transparent">
+      <Border Name="Line" Background="{DynamicResource ScrollTrackBrush}" />
+      <Track Name="PART_Track" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+             Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}"
+             Orientation="{TemplateBinding Orientation}" IsDirectionReversed="True">
+        <Track.DecreaseButton>
+          <RepeatButton Name="PART_PageUpButton" Theme="{StaticResource ScrollPage}" />
+        </Track.DecreaseButton>
+        <Track.IncreaseButton>
+          <RepeatButton Name="PART_PageDownButton" Theme="{StaticResource ScrollPage}" />
+        </Track.IncreaseButton>
+        <Thumb Theme="{StaticResource ScrollThumb}" />
+      </Track>
+    </Panel>
+  </ControlTemplate>
+
+  <!-- A progress bar: bracketed ends, the bar between them, and under it a tick at each fifth. -->
+  <ControlTemplate x:Key="ProgressBarTemplate" TargetType="ProgressBar">
+    <Grid Name="Root" ColumnDefinitions="2,*,2">
+      <Rectangle Fill="{DynamicResource TextSecondaryBrush}" />
+      <Grid Grid.Column="1" RowDefinitions="*,4,*" Margin="2,0">
+        <Border Grid.Row="1" Background="{TemplateBinding Background}" ClipToBounds="True">
+          <Panel>
+            <Border Name="PART_Indicator" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                    Background="{TemplateBinding Foreground}" />
+            <Line Name="Unknown" StartPoint="0,2" EndPoint="4000,2" StrokeThickness="4"
+                  Stroke="{TemplateBinding Foreground}" StrokeDashArray="1.5,1.5" IsVisible="False" />
+          </Panel>
+        </Border>
+        <Grid Grid.Row="2" ColumnDefinitions="*,1,*,1,*,1,*,1,*">
+          <Rectangle Grid.Column="1" Fill="{DynamicResource TextSecondaryBrush}" />
+          <Rectangle Grid.Column="3" Fill="{DynamicResource TextSecondaryBrush}" />
+          <Rectangle Grid.Column="5" Fill="{DynamicResource TextSecondaryBrush}" />
+          <Rectangle Grid.Column="7" Fill="{DynamicResource TextSecondaryBrush}" />
+        </Grid>
+      </Grid>
+      <Rectangle Grid.Column="2" Fill="{DynamicResource TextSecondaryBrush}" />
+    </Grid>
+  </ControlTemplate>
+
+  <!-- A tag chip: a card with small corners, without the point, 28 high as drawn. -->
+  <ControlTemplate x:Key="TagChipTemplate" TargetType="ctl:TagChip">
+    <Panel Height="28">
+      <Border Name="Shape" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource ControlRadius}" />
+      <Grid Name="Parts" ColumnDefinitions="Auto,*,Auto,Auto,Auto">
+        <Border Name="Dot" Width="{StaticResource TagDotSize}" Height="{StaticResource TagDotSize}"
+                Background="{TemplateBinding DotBrush}" VerticalAlignment="Center" />
+        <Button Name="PART_Name" Grid.Column="1" Theme="{StaticResource TagChipButton}" Command="{TemplateBinding Command}"
+                Padding="{StaticResource TagChipNamePadding}" Foreground="{TemplateBinding Foreground}"
+                AutomationProperties.Name="{TemplateBinding NameText}">
+          <DockPanel>
+            <TextBlock Name="Count" DockPanel.Dock="Right" Text="{TemplateBinding CountText}"
+                       FontSize="{DynamicResource FontSizeSecondary}" Margin="{StaticResource TagChipCountMargin}"
+                       Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"
+                       IsVisible="{TemplateBinding CountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <TextBlock Text="{TemplateBinding Text}" MaxWidth="{StaticResource ChipMaxWidth}"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+          </DockPanel>
+        </Button>
+        <Button Name="PART_Add" Grid.Column="2" Theme="{StaticResource TagChipButton}" Width="{StaticResource TagChipButtonWidth}"
+                Command="{TemplateBinding AddCommand}" ToolTip.Tip="{TemplateBinding AddName}"
+                AutomationProperties.Name="{TemplateBinding AddName}"
+                IsVisible="{TemplateBinding AddCommand, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <ctl:ThemeIcon IconKey="PlusGeometry" Size="{StaticResource TagChipIconSize}"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+        </Button>
+        <Button Name="PART_Remove" Grid.Column="3" Theme="{StaticResource TagChipButton}" Width="{StaticResource TagChipButtonWidth}"
+                Command="{TemplateBinding RemoveCommand}" ToolTip.Tip="{TemplateBinding RemoveName}"
+                AutomationProperties.Name="{TemplateBinding RemoveName}"
+                IsVisible="{TemplateBinding RemoveCommand, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <ctl:ThemeIcon IconKey="CloseGeometry" Size="{StaticResource TagChipIconSize}"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+        </Button>
+        <Border Grid.Column="4" Width="{StaticResource TagChipEndWidth}"
+                IsVisible="{TemplateBinding RemoveCommand, Converter={x:Static ObjectConverters.IsNull}}" />
+      </Grid>
+    </Panel>
+  </ControlTemplate>
+
+  <!-- Behind sidebar and grid as one: the page's gradient with its three glows and the sidebar's veil (PageGlows, which
+       dithers them); in the light mode fine lines too. -->
+  <ControlTemplate x:Key="BackdropTemplate" TargetType="ctl:Backdrop">
+    <Panel>
+      <ef:PageGlows Top="{DynamicResource PageTopColor}" Foot="{DynamicResource PageFootColor}"
+                    Left="{DynamicResource LeftGlowColor}" LeftEnd="{DynamicResource LeftGlowEndColor}"
+                    Mid="{DynamicResource MidGlowColor}" Low="{DynamicResource LowGlowColor}"
+                    End="{DynamicResource GlowEndColor}" Veil="{DynamicResource SidebarVeilBrush}" />
+      <Border Background="{DynamicResource PageLinesBrush}" />
+      <!-- Start and Opening: the round screen behind the column, which stands in what the header strip leaves. -->
+      <ef:RadarField Part="Page" Margin="{StaticResource UnderStripPadding}" Ink="{DynamicResource TextPrimaryBrush}"
+                     Disk="{DynamicResource RadarDiskBrush}" Line="{DynamicResource RadarGoldBrush}"
+                     Words="{TemplateBinding Words}" ClipToBounds="False"
+                     IsVisible="{Binding Outside, RelativeSource={RelativeSource TemplatedParent}}" />
+    </Panel>
+  </ControlTemplate>
+
+  <!-- A sidebar heading: the yellow bar at the window's edge, the line under it and the dashes at the line's end. -->
+  <ControlTemplate x:Key="HeadingMarkTemplate" TargetType="TemplatedControl">
+    <Panel>
+      <Border Name="HeadingBar" Width="4" Height="20" Margin="0,0,0,1" Background="#FFFFF500" HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+      <Border Height="1" Margin="15,0,34,1" VerticalAlignment="Bottom" Background="{DynamicResource TextSecondaryBrush}" />
+      <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+        <Border Width="14" Height="3" Background="{DynamicResource TextSecondaryBrush}" />
+        <Border Width="7" Height="3" Background="{DynamicResource TextSecondaryBrush}" />
+        <Border Width="3" Height="3" Background="{DynamicResource TextSecondaryBrush}" />
+      </StackPanel>
+    </Panel>
+  </ControlTemplate>
+
+  <!-- The line under the file's name, with two small squares under its right end. -->
+  <ControlTemplate x:Key="NameRuleTemplate" TargetType="TemplatedControl">
+    <!-- The line 8 under the strip, as the game has it. It takes 9 of the column, as drawn: the control's margin gives the
+         rest back, so that the squares reach down beside the file name's first line. -->
+    <Panel Height="15">
+      <Border Height="1" Margin="0,8,0,0" VerticalAlignment="Top" Background="{DynamicResource SeparatorBrush}" />
+      <Border Width="4" Height="4" Margin="0,11,0,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+              Background="{DynamicResource TextSecondaryBrush}" />
+      <Border Width="4" Height="4" Margin="0,11,7,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+              Background="{DynamicResource SeparatorBrush}" />
+    </Panel>
+  </ControlTemplate>
+
+  <!-- The box that adds a tag: the common field, with its plus in a disc at the right. -->
+  <ControlTemplate x:Key="TagBoxTemplate" TargetType="TextBox">
+    <Panel Name="Root">
+      <Border Name="PART_BorderElement" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+              BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" />
+      <DockPanel Margin="{TemplateBinding BorderThickness}">
+        <Border Name="Disc" DockPanel.Dock="Right" Width="28" Height="28" CornerRadius="14" Margin="0,0,4,0"
+                VerticalAlignment="Center" Background="{DynamicResource SideDiscBrush}">
+          <ContentPresenter Content="{TemplateBinding InnerLeftContent}" HorizontalAlignment="Center"
+                            VerticalAlignment="Center" />
+        </Border>
+        <ScrollViewer Name="PART_ScrollViewer" Padding="{TemplateBinding Padding}"
+                      HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}"
+                      VerticalScrollBarVisibility="{TemplateBinding (ScrollViewer.VerticalScrollBarVisibility)}"
+                      IsScrollChainingEnabled="{TemplateBinding (ScrollViewer.IsScrollChainingEnabled)}"
+                      BringIntoViewOnFocusChange="{TemplateBinding (ScrollViewer.BringIntoViewOnFocusChange)}">
+          <Panel VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+            <TextBlock Name="Placeholder" Text="{TemplateBinding PlaceholderText}"
+                       Foreground="{TemplateBinding PlaceholderForeground}" TextAlignment="{TemplateBinding TextAlignment}"
+                       TextWrapping="{TemplateBinding TextWrapping}">
+              <TextBlock.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                  <Binding Path="#PART_TextPresenter.PreeditText" Converter="{x:Static StringConverters.IsNullOrEmpty}" />
+                  <Binding Path="Text" RelativeSource="{RelativeSource TemplatedParent}"
+                           Converter="{x:Static StringConverters.IsNullOrEmpty}" />
+                </MultiBinding>
+              </TextBlock.IsVisible>
+            </TextBlock>
+            <TextPresenter Name="PART_TextPresenter" Text="{TemplateBinding Text, Mode=TwoWay}"
+                           CaretIndex="{TemplateBinding CaretIndex}" CaretBlinkInterval="{TemplateBinding CaretBlinkInterval}"
+                           SelectionStart="{TemplateBinding SelectionStart}" SelectionEnd="{TemplateBinding SelectionEnd}"
+                           TextAlignment="{TemplateBinding TextAlignment}" TextWrapping="{TemplateBinding TextWrapping}"
+                           LineHeight="{TemplateBinding LineHeight}" LetterSpacing="{TemplateBinding LetterSpacing}"
+                           PasswordChar="{TemplateBinding PasswordChar}" RevealPassword="{TemplateBinding RevealPassword}"
+                           CaretBrush="{TemplateBinding CaretBrush}" SelectionBrush="{TemplateBinding SelectionBrush}"
+                           SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
+                           TextElement.Foreground="{TemplateBinding Foreground}" />
+          </Panel>
+        </ScrollViewer>
+      </DockPanel>
+      <Border Name="FocusRing" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2"
+              CornerRadius="{TemplateBinding CornerRadius}" IsVisible="False" IsHitTestVisible="False" />
+    </Panel>
+  </ControlTemplate>
+
+  <!-- A dialog: a square panel under the game's yellow band with its height lines, as the board's question. -->
+  <ControlTemplate x:Key="DialogTemplate" TargetType="views:DialogWindow">
+    <Panel>
+      <Border Name="PART_TransparencyFallback" IsHitTestVisible="False" />
+      <Border Background="{TemplateBinding Background}" />
+      <VisualLayerManager Name="PART_VisualLayerManager">
+        <Panel>
+          <Decorator Padding="{TemplateBinding OffScreenMargin}">
+            <!-- As Base's: the buttons stand at the foot and still come after the content, for Tab and screen readers. -->
+            <Grid RowDefinitions="Auto,Auto,*,Auto">
+              <Panel Name="Band" Height="22" Background="#FFFFF500" ClipToBounds="True"
+                     WindowDecorationProperties.ElementRole="TitleBar">
+                <ef:ContourLines Ink="#FF191919" Origin="-200,-130" Zoom="0.7727" Opacity="0.5" />
+              </Panel>
+              <Grid Name="Head" Grid.Row="1" ColumnDefinitions="*,Auto" Background="Transparent"
+                    WindowDecorationProperties.ElementRole="TitleBar">
+                <TextBlock Name="DialogTitle" Classes="title" Text="{TemplateBinding Title}" Margin="26,20,8,0" FontSize="21"
+                           FontWeight="Medium" LineHeight="26" TextWrapping="Wrap" AutomationProperties.HeadingLevel="1" />
+                <ctl:WindowButtons Grid.Column="1" CanMinimize="False" VerticalAlignment="Top" />
+              </Grid>
+              <ScrollViewer Name="Body" Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+                <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                  ContentTemplate="{TemplateBinding ContentTemplate}" Margin="26,8,26,4" />
+              </ScrollViewer>
+              <ContentPresenter Name="Foot" Grid.Row="3" Content="{TemplateBinding Footer}" Margin="26,22,26,28" />
+            </Grid>
+          </Decorator>
+          <Border Classes="veil" />
+        </Panel>
+      </VisualLayerManager>
+    </Panel>
+  </ControlTemplate>
+
+  <!-- A segment: Base's, with the keyboard's ring inside it (EndfieldTheme.axaml shows and colours it). -->
+  <ControlTemplate x:Key="SegmentTemplate" TargetType="ListBoxItem">
+    <Panel>
+      <ContentPresenter Name="PART_ContentPresenter" Background="{TemplateBinding Background}"
+                        CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
+                        Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                        HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                        VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+      <Border Name="FocusRing" Margin="3" BorderThickness="2" BorderBrush="{DynamicResource TrackTextBrush}"
+              CornerRadius="100" IsVisible="False" IsHitTestVisible="False" />
+    </Panel>
+  </ControlTemplate>
+
+  <!-- The game's faint height lines on an edged surface, coming in towards its right half. One picture, so that a
+       surface wider than it (about 1900) ends bare. -->
+  <ControlTemplate x:Key="SurfaceLinesTemplate" TargetType="TemplatedControl">
+    <ef:ContourLines Ink="{DynamicResource SurfaceLinesBrush}" Origin="-120,-60" Zoom="0.9">
+      <ef:ContourLines.OpacityMask>
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+          <GradientStop Offset="0.15" Color="#40000000" />
+          <GradientStop Offset="0.6" Color="#FF000000" />
+        </LinearGradientBrush>
+      </ef:ContourLines.OpacityMask>
+    </ef:ContourLines>
+  </ControlTemplate>
+
+  <!-- The facts' box: its fill, the lines, the facts. -->
+  <ControlTemplate x:Key="FactsTemplate" TargetType="ItemsControl">
+    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+      <Panel>
+        <TemplatedControl Classes="surfaceArt" />
+        <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+      </Panel>
+    </Border>
+  </ControlTemplate>
+
+  <!-- A section of Settings, as the game's rows: fill and edge, the lines, the name. -->
+  <ControlTemplate x:Key="SectionRowTemplate" TargetType="ListBoxItem">
+    <Panel Name="Root">
+      <Border Name="Fill" Margin="0,2" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
+              BoxShadow="{DynamicResource EdgeShadow}" />
+      <TemplatedControl Classes="surfaceArt" Margin="0,2" />
+      <ContentPresenter Name="PART_ContentPresenter" Margin="0,2" CornerRadius="{TemplateBinding CornerRadius}"
+                        Padding="{TemplateBinding Padding}" Content="{TemplateBinding Content}"
+                        ContentTemplate="{TemplateBinding ContentTemplate}"
+                        HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                        VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+    </Panel>
+  </ControlTemplate>
+
+  <!-- An empty page: on the round screen where there is room (RoundNote). -->
+  <ControlTemplate x:Key="EmptyNoteTemplate" TargetType="ctl:EmptyNote">
+    <ef:RoundNote ClipToBounds="True">
+      <ef:RadarField Part="Page" Ink="{DynamicResource TextPrimaryBrush}" Disk="{DynamicResource RadarDiskBrush}"
+                     Line="{DynamicResource RadarGoldBrush}" />
+      <ctl:ThemeIcon IconKey="{TemplateBinding IconKey}" Line="1.125" />
+      <TextBlock Name="Title" Classes="title" Text="{TemplateBinding Title}" LineHeight="26" TextAlignment="Center"
+                 TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"
+                 IsVisible="{TemplateBinding Title, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock Name="Text" Text="{TemplateBinding Text}" FontSize="{DynamicResource FontSizeBody}"
+                 Foreground="{DynamicResource TextSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap"
+                 IsVisible="{TemplateBinding Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                        IsVisible="{TemplateBinding Content, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    </ef:RoundNote>
+  </ControlTemplate>
+</ResourceDictionary>

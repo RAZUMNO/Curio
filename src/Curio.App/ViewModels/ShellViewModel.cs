@@ -61,6 +61,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             Clipboard = clipboard ?? NoClipboardFiles.Instance,
             ClipboardText = clipboardText ?? NoClipboardText.Instance,
             Playback = playback ?? StoppedPlaybackClock.Instance,
+            Pages = pages ?? NoWebPages.Instance,
         };
         _platform = platform;
         _updates = updates;
@@ -68,7 +69,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         {
             _ui = _ui with
             {
-                Updates = new UpdatesViewModel(updates, platform.Clock, _ui.Toasts, RestartToUpdateAsync, pages ?? NoWebPages.Instance),
+                Updates = new UpdatesViewModel(updates, platform.Clock, _ui.Toasts, RestartToUpdateAsync, _ui.Pages),
             };
         }
 

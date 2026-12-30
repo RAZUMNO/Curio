@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Curio.App.Services;
 using Curio.App.Themes;
 using Curio.Core.Import;
+using Curio.Core.Text;
 using Curio.Core.Thumbs;
 using Curio.Data.Queries;
 
@@ -75,8 +76,16 @@ public sealed partial class PreviewViewModel : ObservableObject
 
     /// <summary>The file's first name with its ending.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasName))]
+    [NotifyPropertyChangedFor(nameof(HasName), nameof(ShortName))]
     public partial string? FileName { get; private set; }
+
+    /// <summary>The name without its ending, for a theme that shows it apart; the whole name when nothing is left.</summary>
+    public string? ShortName => FileName is { } name && DisplayText.SplitName(name).Stem is var stem
+        && !string.IsNullOrWhiteSpace(stem) ? stem : FileName;
+
+    /// <summary>The file's ending in capitals ("GIF"), by what it is stored as; null when it has none.</summary>
+    [ObservableProperty]
+    public partial string? Kind { get; private set; }
 
     /// <summary>The pictures of several selected files: the first three, less those that have none.</summary>
     [ObservableProperty]
@@ -195,6 +204,7 @@ public sealed partial class PreviewViewModel : ObservableObject
         SetPicture(null);
         PlaceholderIcon = null;
         FileName = null;
+        Kind = null;
         LongestSide = 0;
     }
 
@@ -224,6 +234,7 @@ public sealed partial class PreviewViewModel : ObservableObject
 
             var icon = $"Placeholder{TileBadges.PlaceholderFor(info)}Geometry";
             var name = info.Name is { } first ? NameText.Of(first) : null;
+            var kind = info.Ext is { Length: > 0 } ext ? ext.ToUpperInvariant() : null;
             // A drawing has no size of its own to stop at.
             var longest = TileBadges.KindOf(info.Mime, info.FrameCount) == TilePlaceholder.Vector
                 ? 0
@@ -233,6 +244,7 @@ public sealed partial class PreviewViewModel : ObservableObject
                 var other = _shownId != id;
                 _shownId = id;
                 FileName = name;
+                Kind = kind;
                 LongestSide = longest;
                 if (!other) return;
                 PlaceholderIcon = null;
@@ -274,6 +286,7 @@ public sealed partial class PreviewViewModel : ObservableObject
             {
                 _shownId = id;
                 FileName = name;
+                Kind = kind;
                 LongestSide = longest;
             });
             await rest.ConfigureAwait(false);
@@ -304,6 +317,7 @@ public sealed partial class PreviewViewModel : ObservableObject
         if (_shownId == id) return;
         _shownId = null;
         FileName = null;
+        Kind = null;
         LongestSide = 0;
         PlaceholderIcon = null;
         SetPicture(null);

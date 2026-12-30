@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Curio.App.Resources;
 using Curio.App.Services;
+using Curio.App.Themes;
 using Curio.Core.Files;
 using Curio.Core.Jobs;
 using Curio.Core.Library;
@@ -106,7 +107,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>A save found this field wrong: the window shows it.</summary>
     public event Action<string>? FieldRefused;
 
-    public AppearanceViewModel Appearance => _appearance ??= new AppearanceViewModel(_ui.Themes);
+    public AppearanceViewModel Appearance => _appearance ??= new AppearanceViewModel(_ui.Themes, _ui.Pages, _ui.Toasts, _ui.AppSettings);
 
     /// <summary>The Updates section. Its switches act at once and are no part of Save.</summary>
     public UpdatesViewModel? Updates => _ui.Updates;
@@ -405,8 +406,52 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (_closed || Refused()) return Task.CompletedTask;
         var save = SaveCoreAsync();
         Track(save);
-        return save;
+        return CloseSavedAsync(save);
     }
+
+    // The question comes once the settings are stored, and before the window goes, which it belongs to. It is no part of
+    // the tracked work: it waits only for the user.
+    private async Task CloseSavedAsync(Task save)
+    {
+        await save;
+        if (!_saved || _closed) return;
+        await AskAboutFontAsync();
+        if (!_closed) CloseRequested?.Invoke();
+    }
+
+    // Once per font, when a theme that offers it was saved and it is not there. Nothing is fetched without a yes.
+    private async Task AskAboutFontAsync()
+    {
+        var themes = _ui.Themes;
+        if (themes.Fonts is not { } fonts || themes.Pack.OptionalFont is not { } font) return;
+        var store = _ui.AppSettings;
+        if (store.Load().WasAskedAbout(font.Key) || fonts.State(font) != FontState.Missing) return;
+        var download = await _ui.Dialogs.AskFontAsync(Question(font, () => Appearance.FontLicenceCommand.ExecuteAsync(null)));
+        // Closed with the library, not answered: it is asked again.
+        if (_closed) return;
+        // If it cannot be noted, it is asked again the next time; the answer is followed all the same.
+        await AppearanceViewModel.NoteAskedAsync(store, font);
+
+        // It goes on without the window.
+        if (download) _ = DownloadAndTellAsync(fonts, font, _ui.Toasts);
+    }
+
+    // Settings is closed by the time this download can fail, so a toast says why.
+    private static async Task DownloadAndTellAsync(ThemeFonts fonts, OptionalFont font, IToastService toasts)
+    {
+        await fonts.DownloadAsync(font);
+        if (fonts.State(font) != FontState.Failed) return;
+        // Far from Settings, so the sentence says what it is about. A file that cannot be read did arrive.
+        var reason = AppearanceViewModel.FontFailureText(fonts, font);
+        toasts.Show(new ToastMessage(fonts.Problem(font) is null
+            ? reason
+            : string.Format(CultureInfo.CurrentCulture, Strings.FontDownloadFailed, reason), []));
+    }
+
+    internal static FontQuestion Question(OptionalFont font, Func<Task> licence) => new(
+        Strings.FontAskTitle,
+        string.Format(CultureInfo.CurrentCulture, Strings.FontAskMessage, font.Files.Sum(file => file.Size) / 1e6),
+        Strings.FontDownload, Strings.FontUseBuiltIn, Strings.FontLicenceRead, licence);
 
     private async Task SaveCoreAsync()
     {
@@ -498,7 +543,6 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         _saved = true;
         _host.RaiseSettingsChanged();
-        if (!_closed) CloseRequested?.Invoke();
     }
 
     // True, with the window told which field to show (the first in the window's order), while one is wrong.

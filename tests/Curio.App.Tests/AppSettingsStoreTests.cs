@@ -102,6 +102,7 @@ public class AppSettingsStoreTests
             ("ExportPattern", "\"{n}\"", notText),
             ("Theme", "\"other\"", notText),
             ("ThemeMode", "\"dark\"", notText),
+            ("FontsAsked", "\"harmonyos-sans\"", notText),
             ("GetUpdates", "false", notSwitch),
             ("GetTestVersions", "true", notSwitch),
             ("LastUpdateLook", "5", ["\"x\"", "1.5", "1e40", "true", "null", "[]"]),

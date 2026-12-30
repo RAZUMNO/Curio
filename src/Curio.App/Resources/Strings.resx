@@ -675,6 +675,24 @@
   <data name="ThemeDark" xml:space="preserve"><value>Dark</value></data>
   <data name="ThemeSameAsWindows" xml:space="preserve"><value>Same as Windows</value></data>
   <data name="ThemeHint" xml:space="preserve"><value>The theme changes as soon as you pick it.</value></data>
+  <data name="FontAskTitle" xml:space="preserve"><value>Download the game's font?</value></data>
+  <data name="FontAskMessage" xml:space="preserve"><value>The game uses HarmonyOS Sans. Curio can download it ({0:0.0}&#160;MB) from the OpenHarmony project, under Huawei's licence. Without it, this theme uses Google Sans.</value></data>
+  <data name="FontLicenceRead" xml:space="preserve"><value>Read Huawei's licence</value></data>
+  <data name="FontUseBuiltIn" xml:space="preserve"><value>Use Google Sans</value></data>
+  <data name="FontDownload" xml:space="preserve"><value>Download font</value></data>
+  <data name="FontRemove" xml:space="preserve"><value>Remove</value></data>
+  <data name="FontTryAgain" xml:space="preserve"><value>Try again</value></data>
+  <data name="FontBuiltIn" xml:space="preserve"><value>Font: Google Sans. The game's font, HarmonyOS Sans, is not downloaded.</value></data>
+  <data name="FontInUse" xml:space="preserve"><value>Font: HarmonyOS Sans, from the OpenHarmony project, under Huawei's licence.</value></data>
+  <data name="FontLoading" xml:space="preserve"><value>Downloading HarmonyOS Sans…</value></data>
+  <data name="FontDownloadFailed" xml:space="preserve"><value>The font could not be downloaded. {0}</value></data>
+  <data name="FontFailedOffline" xml:space="preserve"><value>The server could not be reached. Check the internet connection.</value></data>
+  <data name="FontFailedLimit" xml:space="preserve"><value>The server answers only so many questions an hour. Try again later.</value></data>
+  <data name="FontFailedServer" xml:space="preserve"><value>The server had a problem. Try again later.</value></data>
+  <data name="FontFailedDiskFull" xml:space="preserve"><value>There is not enough space for the font.</value></data>
+  <data name="FontFailedDisk" xml:space="preserve"><value>The font could not be saved.</value></data>
+  <data name="FontFailedLoad" xml:space="preserve"><value>The downloaded font could not be read.</value></data>
+  <data name="FontNotRemoved" xml:space="preserve"><value>The font could not be removed.</value></data>
   <data name="SettingsFilesRoot" xml:space="preserve"><value>Files folder</value></data>
   <data name="SettingsMoveButton" xml:space="preserve"><value>Move files folder…</value></data>
   <data name="SettingsMovePickTitle" xml:space="preserve"><value>Choose an empty folder for the files</value></data>
@@ -1065,6 +1083,7 @@
   <data name="TagsEditFailedUndone" xml:space="preserve"><value>The change failed part way: {0} The part that was saved has been undone.</value></data>
   <data name="ThemeCurio" xml:space="preserve"><value>Curio</value></data>
   <data name="ThemeSilverPalace" xml:space="preserve"><value>Silver Palace</value></data>
+  <data name="ThemeEndfield" xml:space="preserve"><value>Arknights: Endfield</value></data>
   <data name="EditCut" xml:space="preserve">
     <value>Cut</value>
   </data>

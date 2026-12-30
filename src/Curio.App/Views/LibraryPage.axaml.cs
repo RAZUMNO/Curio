@@ -26,6 +26,11 @@ public partial class LibraryPage : UserControl
 {
     private static readonly StyledProperty<double> SidebarReachProperty =
         AvaloniaProperty.Register<LibraryPage, double>("SidebarReach");
+    // The side panes' widths as the theme gives them.
+    private static readonly StyledProperty<GridLength> SidebarWidthProperty =
+        AvaloniaProperty.Register<LibraryPage, GridLength>("SidebarWidth");
+    private static readonly StyledProperty<GridLength> InspectorWidthProperty =
+        AvaloniaProperty.Register<LibraryPage, GridLength>("InspectorWidth");
 
     private TopLevel? _topLevel;
     private ThemeService? _themes;     // followed while on screen
@@ -33,9 +38,12 @@ public partial class LibraryPage : UserControl
     private IPageHeader? _header;
     private TagBoxViewModel? _box;
     private int _returnTo = -1;   // the tile T was pressed on
-    // The widths the person chose, by dragging: what is on screen is as much of them as the window has room for.
+    // The widths the person chose by dragging, else the theme's: what is on screen is as much of them as the window has
+    // room for.
     private GridLength _sidebarWidth;
     private GridLength _rightWidth;
+    private bool _sidebarDragged;
+    private bool _rightDragged;
     private bool _arranging;    // the page sets a column itself
     private bool _overlaid;     // the right side lies over the grid and has no column
     private double _rightMin;
@@ -44,14 +52,15 @@ public partial class LibraryPage : UserControl
     {
         InitializeComponent();
         var columns = LayoutGrid.ColumnDefinitions;
-        (_sidebarWidth, _rightWidth) = (columns[0].Width, columns[4].Width);
         columns[0].PropertyChanged += (_, e) =>
         {
-            if (!_arranging && e.Property == ColumnDefinition.WidthProperty) _sidebarWidth = columns[0].Width;
+            if (!_arranging && e.Property == ColumnDefinition.WidthProperty)
+                (_sidebarWidth, _sidebarDragged) = (columns[0].Width, true);
         };
         columns[4].PropertyChanged += (_, e) =>
         {
-            if (!_arranging && e.Property == ColumnDefinition.WidthProperty) _rightWidth = columns[4].Width;
+            if (!_arranging && e.Property == ColumnDefinition.WidthProperty)
+                (_rightWidth, _rightDragged) = (columns[4].Width, true);
         };
         TitleRow.Overlay = NoticeOverlay;
         LayoutUpdated += (_, _) => PlaceNotice();
@@ -73,6 +82,8 @@ public partial class LibraryPage : UserControl
         HeaderSlot.AddHandler(KeyDownEvent, OnHeaderKeyDown);
         AddHandler(PointerPressedEvent, OnPressedOutside, RoutingStrategies.Tunnel);
         this[!SidebarReachProperty] = new DynamicResourceExtension("PageSidebarReach");
+        this[!SidebarWidthProperty] = new DynamicResourceExtension("SidebarWidth");
+        this[!InspectorWidthProperty] = new DynamicResourceExtension("InspectorWidth");
         SizeChanged += (_, _) => Relayout();
         Sidebar.SizeChanged += (_, _) => PlaceHeader();
         SidebarView.KeysShownChanged += MarkKeys;
@@ -89,6 +100,26 @@ public partial class LibraryPage : UserControl
         base.OnPropertyChanged(change);
         if (change.Property == SidebarReachProperty)
             Sidebar.Margin = new Thickness(0, -change.GetNewValue<double>(), 0, 0);
+        else if (change.Property == SidebarWidthProperty || change.Property == InspectorWidthProperty)
+            UseThemeWidths();
+    }
+
+    // Another theme's widths, for the panes the person has not dragged.
+    private void UseThemeWidths()
+    {
+        var columns = LayoutGrid.ColumnDefinitions;
+        _arranging = true;
+        if (!_sidebarDragged && GetValue(SidebarWidthProperty) is { IsAbsolute: true } side)
+            columns[0].Width = _sidebarWidth = side;
+        if (!_rightDragged && GetValue(InspectorWidthProperty) is { IsAbsolute: true } right)
+        {
+            _rightWidth = right;
+            if (_overlaid) Inspector.Width = right.Value;
+            else columns[4].Width = right;
+        }
+
+        _arranging = false;
+        KeepColumnsInside();
     }
 
     // The header and the preview's frame are the pack's: another pack brings its own.

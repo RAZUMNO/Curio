@@ -6,7 +6,7 @@
                     x:Class="Curio.App.Views.MoveFilesRootDialog"
                     x:DataType="vm:MoveFilesRootViewModel"
                     Title="{x:Static res:Strings.MoveTitle}"
-                    Width="{StaticResource DialogWidth}">
+                    Classes="narrow">
   <StackPanel Spacing="{StaticResource Space3}">
     <TextBlock Text="{Binding TargetText}" TextWrapping="Wrap" LineHeight="{DynamicResource BodyLineHeight}" />
     <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" IsVisible="{Binding IsRunning}"

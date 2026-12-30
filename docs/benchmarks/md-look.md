@@ -121,3 +121,72 @@ Steps are averages.
   two others took as long as Curio.
 - The idle memory test still fails against its own 150 MB limit, before and after alike (ts-ahp.38).
 - The layout without tiles of a theme is the same code in both themes.
+
+## MD-b: Endfield
+
+At fffe50c (version set to 0.3.0), 2026-12-29 and 30. Release build, the same Linux cloud container (4 cores), three runs
+each, one after another, Curio and Endfield turn about. Method as for Silver Palace above: the grid's numbers are headless
+UI-thread time, the app's are of the NativeAOT `linux-x64` publish on a 1280 x 800 virtual screen with software drawing
+(`CURIO_BENCH_THEME` picks the theme). Endfield was measured with Google Sans, without the downloaded font. Each cell has
+the three runs; steps are averages.
+
+| | Curio | Endfield | Limit |
+|---|---|---|---|
+| Thumbnails, one page | 5.87 / 6.79 / 6.47 ms | 6.52 / 6.63 / 7.05 ms | 16 ms |
+| Thumbnails, one wheel step | 1.42 / 1.77 / 1.82 ms | 1.39 / 1.75 / 1.73 ms | 8 ms |
+| All selected, one page | 7.11 / 7.44 / 7.09 ms | 7.48 / 7.55 / 7.93 ms | 16 ms |
+| All selected, one wheel step | 1.43 / 1.49 / 2.07 ms | 1.91 / 2.28 / 2.42 ms | 8 ms |
+| Playing tiles, one page | 3.44 / 3.52 / 4.06 ms | 3.23 / 3.55 / 4.06 ms | 16 ms |
+| Playing tiles, one wheel step | 1.43 / 1.45 / 1.39 ms | 0.96 / 1.00 / 1.22 ms | 8 ms |
+| Tiles starting to play, one page | 12.58 / 13.20 / 15.85 ms | 12.38 / 13.11 / 12.36 ms | 16 ms |
+| Tiles starting to play, one wheel step | 2.67 / 3.05 / 3.31 ms | 2.61 / 2.70 / 3.09 ms | 8 ms |
+| **App start to first pictures, cold files, median of 5** | 375 / 364 / 358 ms | **996 / 1007 / 1058 ms** | 1 s |
+| App start to first pictures, warm files, median of 5 | 283 / 282 / 292 ms | 943 / 927 / 976 ms | 1 s |
+| Idle memory, 90 s after start | 203 / 194 / 194 MB | 201 / 201 / 200 MB | Endfield 25 MB over Curio |
+
+Grid, layout only (the same code in every theme): 4.56 / 4.88 / 4.76 ms a page (16), 0.62 / 0.62 / 1.04 ms a wheel
+step (8). Silver Palace, in the same runs, met every limit but once: 16.25 ms for a page with all selected in the second
+run (10.56 and 11.63 in the others).
+
+**Size of the published Linux app**, without symbols:
+
+| Build | Size | |
+|---|---|---|
+| 0ad18a4, before Silver Palace | 71.48 MiB | |
+| 174fcbc, 0.2.0 | 73.41 MiB | Silver Palace and what else came with it: 1.93 MiB |
+| 0.3.0 | 75.03 MiB | Endfield: 1.62 MiB |
+
+- **Missed: the start.** Endfield takes about 650 ms longer to start than Curio, and with cold files it is at the limit of
+  1 s (two of three runs just under or over it, one at 1.06 s). The same shows headless with a JIT build: 916 to 989 ms
+  for a warm open against 184 to 217 ms. A sampled trace of that test put 4.9 s of the UI thread's 9.7 s (six opens) into
+  `SKCanvas.DrawRect` of `Themes/Endfield/PageGlows.cs`, the page's dithered gradient and glows. It is the software
+  drawing of this container that pays it; on a graphics card it should be far cheaper, which was not measured (B-25: fixed, see below).
+- **Missed: the size.** Both game themes add 3.55 MiB; the plan allowed 3 (B-24).
+- Idle memory is met: Endfield 7 MB over Curio (medians). The test's own limit of 150 MB fails for both (ts-ahp.38).
+- All grid limits are met. The grid tests draw the grid alone, so the page's gradient is not in them.
+
+### Endfield after the start and size fixes
+
+2026-12-30, the same container and method, Curio and Endfield turn about in one session, nothing else running. Each cell
+has the three runs (median of 5 starts each). "Before" is 280d297.
+
+| | Curio | Endfield before | Endfield now | Limit |
+|---|---|---|---|---|
+| App start to first pictures, cold files | 375 / 367 / 402 ms | 996 / 1007 / 1058 ms | 457 / 452 / 447 ms | 1 s |
+| App start to first pictures, warm files | 294 / 276 / 296 ms | 943 / 927 / 976 ms | 387 / 395 / 358 ms | 1 s |
+
+- **Why it was slow.** A start paints the page five times (the whole window, then what changes over it), about 2.9 million
+  pixels, and Skia's software drawing shaded five dithered gradients for each: 215 ms for the whole window at 1280 x 800,
+  650 ms in all.
+- **Now,** where the processor draws, `SoftwarePage` composes the page once for its size and colours as a grid of points
+  8 apart (3 ms) and blends between them with the dither, only where it paints: under 10 ms for the whole window. It holds
+  the grid, 0.5 MB at 1920 x 1080 and at most 1.5 MB. A graphics card draws the gradients as before (not measured here).
+- **The picture,** against the gradients drawn at each pixel (dark and light, page and start page, 100, 125 and 150 %):
+  with the dither averaged out over 8 x 8 pixels, at most 0.84 of a level apart in any channel.
+- **Tried:** the grid as a half-float image drawn enlarged by Skia. It took 85 ms per million pixels blended and 28 ms
+  taking the nearest point, too slow for five paints.
+
+**Size of the published Linux app,** without `.dbg` and `.pdb`: 74.83 MiB (before: 75.03). Endfield 1.42 MiB, both game
+themes 3.35 MiB, limit 3 (B-24). The height lines' picture went from 328 to 111 KB (16 levels of opacity, at most 8 of 255
+from before), Google Sans' four files lost 26 KB (kerning tables packed, the same kerning).
+

@@ -12,8 +12,7 @@
              PlaceholderText="{x:Static res:Strings.TagsBoxPlaceholder}"
              AutomationProperties.Name="{x:Static res:Strings.TagsBoxLabel}">
       <TextBox.InnerLeftContent>
-        <ctl:ThemeIcon IconKey="PlusGeometry" Size="{StaticResource TagBoxIconSize}" VerticalAlignment="Center"
-                       Margin="{StaticResource TagBoxIconMargin}" />
+        <ctl:ThemeIcon IconKey="PlusGeometry" VerticalAlignment="Center" />
       </TextBox.InnerLeftContent>
     </TextBox>
     <Popup x:Name="Drop" PlacementTarget="{Binding #TagText}" Placement="Bottom" IsOpen="{Binding IsOpen, Mode=OneWay}"

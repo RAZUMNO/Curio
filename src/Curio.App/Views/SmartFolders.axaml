@@ -12,7 +12,10 @@
 
   <StackPanel>
     <Border Classes="headingRow sub">
-      <TextBlock x:Name="SmartHeading" Classes="heading" Text="{x:Static res:Strings.NavSmartFolders}" VerticalAlignment="Center" />
+      <Panel>
+        <TemplatedControl Classes="headingMark" />
+        <TextBlock x:Name="SmartHeading" Classes="heading" Text="{x:Static res:Strings.NavSmartFolders}" VerticalAlignment="Center" />
+      </Panel>
     </Border>
     <!-- A ListBox virtualizes its rows. -->
     <ListBox x:Name="SmartList" Classes="sidebarRows" ItemsSource="{Binding Rows}" SelectedItem="{Binding Cursor, Mode=TwoWay}"

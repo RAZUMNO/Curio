@@ -22,6 +22,8 @@
       <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FFA3B1AF" />
       <SolidColorBrush x:Key="AccentBrush" Color="#FFE5B552" />
       <SolidColorBrush x:Key="OnAccentBrush" Color="#FF1C1606" />
+      <!-- The words on AccentFillBrush, a main button's. -->
+      <SolidColorBrush x:Key="OnAccentFillBrush" Color="#FF1C1606" />
       <SolidColorBrush x:Key="ShadeBrush" Color="#9E040809" />
       <SolidColorBrush x:Key="FocusBrush" Color="#FFEDF2F1" />
       <SolidColorBrush x:Key="DangerBrush" Color="#FFEC8A74" />
@@ -85,6 +87,7 @@
       <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF4F5F5C" />
       <SolidColorBrush x:Key="AccentBrush" Color="#FF00706A" />
       <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="OnAccentFillBrush" Color="#FFFFFFFF" />
       <SolidColorBrush x:Key="ShadeBrush" Color="#661E2C2A" />
       <SolidColorBrush x:Key="FocusBrush" Color="#FF16211F" />
       <SolidColorBrush x:Key="DangerBrush" Color="#FF9E3420" />
@@ -170,6 +173,12 @@
   <FontWeight x:Key="HeadingFontWeight">SemiBold</FontWeight>
   <FontWeight x:Key="AppNameFontWeight">Bold</FontWeight>
 
+  <!-- The library page's side panes, until a splitter is dragged. -->
+  <GridLength x:Key="SidebarWidth">220</GridLength>
+  <GridLength x:Key="InspectorWidth">316</GridLength>
+
   <!-- With TilePadding round each tile: the tiles stand 16 from the sides, 4 below the top and 20 above the end. -->
   <Thickness x:Key="GridPadding">12,0,12,16</Thickness>
+  <!-- A button as high as the field beside it: the field's extra px below, so that both have one baseline. -->
+  <Thickness x:Key="BesideButtonPadding">18,0,18,1</Thickness>
 </ResourceDictionary>

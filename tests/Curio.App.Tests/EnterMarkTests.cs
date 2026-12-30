@@ -64,9 +64,9 @@ public class EnterMarkTests
                 Assert.True(Outline(button).IsVisible);
                 // On the accent fill, what is dim elsewhere is drawn as the rest.
                 foreach (var count in button.GetVisualDescendants().OfType<TextBlock>())
-                    Assert.Equal(Token("OnAccentBrush"), ((ISolidColorBrush)count.Foreground!).Color);
+                    Assert.Equal(Token("OnAccentFillBrush"), ((ISolidColorBrush)count.Foreground!).Color);
                 foreach (var icon in button.GetVisualDescendants().OfType<ThemeIcon>())
-                    Assert.Equal(Token("OnAccentBrush"), ((ISolidColorBrush)icon.Foreground!).Color);
+                    Assert.Equal(Token("OnAccentFillBrush"), ((ISolidColorBrush)icon.Foreground!).Color);
             }
         }
         finally

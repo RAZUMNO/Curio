@@ -3,8 +3,11 @@
                     xmlns:views="using:Curio.App.Views"
                     xmlns:res="using:Curio.App.Resources"
                     x:Class="Curio.App.Views.ConfirmDialog"
-                    Width="{StaticResource DialogWidth}">
-  <TextBlock x:Name="MessageText" TextWrapping="Wrap" LineHeight="{DynamicResource BodyLineHeight}" />
+                    Classes="narrow">
+  <StackPanel Spacing="{StaticResource Space3}">
+    <TextBlock x:Name="MessageText" Classes="message" TextWrapping="Wrap" />
+    <Button x:Name="LinkButton" Classes="link" HorizontalAlignment="Left" IsVisible="False" Click="OnLink" />
+  </StackPanel>
   <views:DialogWindow.Footer>
     <StackPanel x:Name="Buttons" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{StaticResource Space3}">
       <Button x:Name="CancelButton" Content="{x:Static res:Strings.CommonCancel}" Click="OnCancel" IsCancel="True" />

@@ -59,6 +59,17 @@ public sealed record AppSettings
     [JsonConverter(typeof(TextOrNothing))]
     public string ThemeMode { get; set => field = value ?? "system"; } = "system";
 
+    /// <summary>
+    /// The fonts the user was asked about downloading, by their keys with a space between, whatever the answer was: each
+    /// is asked about once.
+    /// </summary>
+    /// <remarks>A text and not a list: the record compares by value. Not <c>init</c>, like <see cref="IncludeSubfolders"/>.</remarks>
+    [JsonConverter(typeof(TextOrNothing))]
+    public string FontsAsked { get; set => field = value ?? ""; } = "";
+
+    /// <summary>Whether the user was asked about the font of <paramref name="key"/>.</summary>
+    public bool WasAskedAbout(string key) => FontsAsked.Split(' ').Contains(key);
+
     // The six below are about updates (MU spec §7).
 
     /// <summary>Whether Curio looks for new versions by itself.</summary>

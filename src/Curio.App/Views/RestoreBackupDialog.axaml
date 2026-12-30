@@ -6,7 +6,7 @@
                     x:Class="Curio.App.Views.RestoreBackupDialog"
                     x:DataType="vm:RestoreBackupViewModel"
                     Title="{x:Static res:Strings.RestoreDialogTitle}"
-                    Width="{StaticResource DialogWidth}">
+                    Classes="narrow">
   <Window.Styles>
     <StyleInclude Source="avares://Curio/Views/DialogRows.axaml" />
     <Style Selector="ListBoxItem" x:DataType="vm:BackupRow">

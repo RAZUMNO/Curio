@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
@@ -10,6 +11,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Avalonia.Markup.Xaml;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
@@ -189,15 +191,101 @@ public class ThemeKitTests
             }
         }
 
-        // A fill may be a gradient: the text on it is read on every stop.
-        var label = Of("OnAccentBrush");
-        foreach (var stop in Stops(pack, "AccentFillBrush", variant))
-        {
-            var ratio = Contrast(label, stop);
-            if (stop.A != 255 || ratio < 4.5) failures.Add($"OnAccentBrush on AccentFillBrush {stop}: {ratio:F2} < 4.5");
-        }
-
         Assert.Empty(failures);
+    }
+
+    // A fill may be a gradient: the words of a main button are read on every stop of it.
+    [AvaloniaTheory, MemberData(nameof(PackData.PacksAndModes), MemberType = typeof(PackData))]
+    public void The_words_of_a_main_button_stand_on_its_fill(string key, bool dark)
+    {
+        var pack = ThemeList.Find(key).Create();
+        var variant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        Assert.True(pack.TryGetResource("OnAccentFillBrush", variant, out var value), "OnAccentFillBrush missing");
+        var words = Assert.IsAssignableFrom<ISolidColorBrush>(value).Color;
+        Assert.Equal(255, words.A);
+
+        Assert.All(Stops(pack, "AccentFillBrush", variant), stop =>
+        {
+            Assert.Equal(255, stop.A);
+            Assert.True(Contrast(words, stop) >= 4.5, $"OnAccentFillBrush on AccentFillBrush {stop}: {Contrast(words, stop):F2} < 4.5");
+        });
+    }
+
+    // Endfield's pills are white in the dark mode: their words stay readable whatever happens to the control.
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Pill_words_are_readable_in_every_state(bool dark)
+    {
+        var window = new Window { Width = 300, Height = 200 };
+        try
+        {
+            App.Themes.Apply("endfield", dark ? ThemeMode.Dark : ThemeMode.Light);
+            window[!TemplatedControl.BackgroundProperty] = new DynamicResourceExtension("SurfaceBaseBrush");
+            var segment = new ToggleButton { Content = "HEIT", Classes = { "segment" } };
+            var chosen = new ToggleButton { Content = "HEIT", Classes = { "segment" }, IsChecked = true };
+            var bar = new Border { Child = segment, Classes = { "segmentBar" } };
+            var chosenBar = new Border { Child = chosen, Classes = { "segmentBar" } };
+            var button = new Button { Content = "HEIT" };
+            var danger = new Button { Content = "HEIT", Classes = { "danger" } };
+            var combo = new ComboBox { ItemsSource = new[] { "HEIT" }, SelectedIndex = 0 };
+            window.Content = new StackPanel { Children = { button, danger, combo, bar, chosenBar } };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var page = ((ISolidColorBrush)window.Background!).Color;
+
+            var failures = new List<string>();
+            foreach (var control in new TemplatedControl[] { button, danger, combo, segment, chosen })
+            {
+                var normal = Seen(control, page);
+                foreach (var state in new[] { "normal", ":pointerover", ":pressed", ":disabled" })
+                {
+                    var classes = (IPseudoClasses)control.Classes;
+                    classes.Set(":pointerover", state is ":pointerover" or ":pressed");
+                    classes.Set(":pressed", state == ":pressed");
+                    control.IsEnabled = state != ":disabled";
+                    Dispatcher.UIThread.RunJobs();
+                    var (words, fill) = Seen(control, page);
+                    var ratio = Contrast(words, fill);
+                    var name = $"{control.GetType().Name} {string.Join('.', control.Classes)} {state}";
+                    if (ratio < (state == ":disabled" ? 2 : 4.5)) failures.Add($"{name}: {words} on {fill} is {ratio:F2}");
+                    // Told apart from normal without colour.
+                    if (state == ":disabled" && Math.Abs(Luminance(fill) - Luminance(normal.Fill)) < 0.02
+                        && Math.Abs(Luminance(words) - Luminance(normal.Words)) < 0.02)
+                        failures.Add($"{name}: looks like normal");
+                }
+
+                control.IsEnabled = true;
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+        }
+        finally
+        {
+            window.Close();
+            Restore();
+        }
+    }
+
+    // What the words and their ground come to on the page: the fill, the shade over both, and a see-through control.
+    private static (Color Words, Color Fill) Seen(TemplatedControl control, Color page)
+    {
+        var parts = control.GetVisualDescendants().OfType<Control>().ToList();
+        var (ground, words) = control is ComboBox
+            ? (parts.OfType<Border>().Single(b => b.Name == "Background").Background,
+                parts.OfType<TextBlock>().First(t => t.IsEffectivelyVisible && t.Text == "HEIT").Foreground)
+            : (parts.OfType<ContentPresenter>().Single(p => p.Name == "PART_ContentPresenter").Background,
+                parts.OfType<ContentPresenter>().Single(p => p.Name == "PART_ContentPresenter").Foreground);
+        // A segment not chosen is see-through: its bar's track shows.
+        var under = control.Parent is Border { Background: ISolidColorBrush track } ? track.Color : page;
+        var fill = Over(((ISolidColorBrush)ground!).Color, under);
+        var ink = Over(((ISolidColorBrush)words!).Color, fill);
+        if (parts.OfType<Border>().FirstOrDefault(b => b.Name == "Shade")?.Background is ISolidColorBrush shade)
+            (ink, fill) = (Over(shade.Color, ink), Over(shade.Color, fill));
+        var opacity = control.Opacity * (parts.OfType<Panel>().FirstOrDefault(p => p.Name == "Root")?.Opacity ?? 1);
+        Color Fade(Color c) => Over(Color.FromArgb((byte)Math.Round(255 * opacity), c.R, c.G, c.B), page);
+        return (Fade(ink), Fade(fill));
     }
 
     private static Color[] Stops(ThemePack pack, string key, ThemeVariant variant)
@@ -522,11 +610,12 @@ public class ThemeKitTests
     [InlineData("hidden list")]   // rows with a button, in a panel that is closed
     [InlineData("hidden list", 12)]   // and three times as many switches: what stays must not grow
     [InlineData("whole library")]   // preview, panels, a dialog and an empty page, one after another
+    [InlineData("whole library, Endfield")]   // the same with Endfield, dark and light
     public async Task A_real_pack_that_left_is_released(string shows, int rounds = 4)
     {
-        if (shows == "whole library")
+        if (shows.StartsWith("whole library", StringComparison.Ordinal))
         {
-            await A_whole_library_releases_the_packs_it_left();
+            await A_whole_library_releases_the_packs_it_left(endfield: shows.EndsWith("Endfield", StringComparison.Ordinal));
             return;
         }
 
@@ -571,12 +660,20 @@ public class ThemeKitTests
             }
 
             var left = new List<WeakReference>();
+            var shown = "curio";
             for (var i = 0; i < rounds; i++)
             {
-                foreach (var key in new[] { "silver-palace", "curio" })
+                foreach (var (key, mode) in new[]
+                         {
+                             ("silver-palace", ThemeMode.Dark), ("endfield", ThemeMode.Dark), ("endfield", ThemeMode.Light),
+                             ("curio", ThemeMode.Dark),
+                         })
                 {
-                    left.Add(Held(themes));
-                    themes.Apply(key, ThemeMode.Dark);
+                    // A change of the mode alone keeps the pack. Told by the keys: a reference compared here could
+                    // still hold the pack when it is collected.
+                    if (key != shown) left.Add(Held(themes));
+                    shown = key;
+                    themes.Apply(key, mode);
                     window.UpdateLayout();
                     Dispatcher.UIThread.RunJobs();
                 }
@@ -594,7 +691,7 @@ public class ThemeKitTests
         }
     }
 
-    private static async Task A_whole_library_releases_the_packs_it_left()
+    private static async Task A_whole_library_releases_the_packs_it_left(bool endfield)
     {
         var themes = App.Themes;
         themes.Apply("curio", ThemeMode.Dark);
@@ -605,17 +702,27 @@ public class ThemeKitTests
         var left = new List<WeakReference>();
         var painters = new List<Curio.App.Themes.SilverPalace.SilverTilePainter>();
 
+        // A game theme on its own beside Curio: a hidden button keeps the pack it was last drawn with, so the bound of one
+        // holds for one theme that leaves, not for a row of them.
+        (string Key, ThemeMode Mode)[] turn = endfield
+            ? [("endfield", ThemeMode.Dark), ("endfield", ThemeMode.Light), ("curio", ThemeMode.Dark)]
+            : [("silver-palace", ThemeMode.Dark), ("curio", ThemeMode.Dark)];
+        var held = false;
+
         // Shown in each pack in turn, and drawn, so that each makes what it draws with.
         void InBoth(Window shown)
         {
-            foreach (var key in new[] { "silver-palace", "curio" })
+            foreach (var (key, mode) in turn)
             {
-                left.Add(Held(themes));
-                themes.Apply(key, ThemeMode.Dark);
+                var old = Held(themes);
+                themes.Apply(key, mode);
+                // A change of the mode alone keeps the pack.
+                if (!ReferenceEquals(old.Target, themes.Pack)) left.Add(old);
                 if (themes.Pack.TilePainter is Curio.App.Themes.SilverPalace.SilverTilePainter painter) painters.Add(painter);
                 Settle(window);
                 Settle(shown);
                 using var frame = shown.CaptureRenderedFrame();
+                held |= Curio.App.Themes.Endfield.ContourLines.Held;
             }
         }
 
@@ -648,8 +755,10 @@ public class ThemeKitTests
 
         Collect(left, 1);   // as a hidden list: one, however many switches
         Assert.InRange(left.Count(r => r.IsAlive), 0, 1);
-        // And nothing that was drawn for one of them is still held.
-        Assert.NotEmpty(painters);
+        // And nothing that was drawn for one of them is still held. Endfield held its height lines while it showed.
+        Assert.Equal(endfield, held);
+        Assert.False(Curio.App.Themes.Endfield.ContourLines.Held);
+        Assert.Equal(!endfield, painters.Count > 0);
         Assert.All(painters, p => Assert.Equal(0, p.Cached));
         Assert.Equal((0, 0), (Curio.App.Themes.SilverPalace.SilverPictures.Held, Curio.App.Themes.SilverPalace.Rosette.Cached));
         Restore();
@@ -731,7 +840,7 @@ public class ThemeKitTests
             pattern.Text = "{artist} kept {name}";
             Settle(dialog);
 
-            void Kept(string key)
+            void Kept(string key, ThemeVariant? variant = null)
             {
                 Settle(window);
                 Settle(dialog);
@@ -745,7 +854,7 @@ public class ThemeKitTests
                 // What is open has the new look, not only what it had in it.
                 object Own(string token)
                 {
-                    Assert.True(themes.Pack.TryGetResource(token, ThemeVariant.Dark, out var value), token);
+                    Assert.True(themes.Pack.TryGetResource(token, variant ?? ThemeVariant.Dark, out var value), token);
                     return value!;
                 }
 
@@ -769,6 +878,11 @@ public class ThemeKitTests
             themes.Apply("curio", ThemeMode.Dark);
             Kept("curio-again");
             Assert.Equal(offset, scroll.Offset.Y, 0.5);
+            // After the offset: Endfield's tiles are higher, so the rows above the chosen one add up to another offset.
+            themes.Apply("endfield", ThemeMode.Dark);
+            Kept("endfield-dark");
+            themes.Apply("endfield", ThemeMode.Light);
+            Kept("endfield-light", ThemeVariant.Light);
         }
         finally
         {
@@ -829,6 +943,7 @@ public class ThemeKitTests
         var (family, size, heading) = key switch
         {
             "silver-palace" => ("Inter", 14, new[] { "EB Garamond", "Inter" }),
+            "endfield" => ("Google Sans", 14, ["Google Sans"]),
             _ => ("Golos Text", 14, ["Golos Text"]),
         };
         string[] windows = ["Segoe UI", "Yu Gothic UI", "Microsoft YaHei UI", "Malgun Gothic"];
@@ -1181,8 +1296,11 @@ public class ThemeKitTests
         var (x, y) = (Luminance(a), Luminance(b));
         return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
 
-        static double Luminance(Color color) =>
-            (0.2126 * Linear(color.R)) + (0.7152 * Linear(color.G)) + (0.0722 * Linear(color.B));
+    }
+
+    private static double Luminance(Color color)
+    {
+        return (0.2126 * Linear(color.R)) + (0.7152 * Linear(color.G)) + (0.0722 * Linear(color.B));
 
         static double Linear(byte channel)
         {

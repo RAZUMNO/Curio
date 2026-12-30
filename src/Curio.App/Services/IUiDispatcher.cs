@@ -38,6 +38,8 @@ public sealed record UiContext(IUiDispatcher Dispatcher, IDialogService Dialogs,
 {
     public ThemeService Themes { get; init; } = App.Themes;
 
+    public IWebPages Pages { get; init; } = NoWebPages.Instance;
+
     /// <summary>The updates as Settings shows them; null where there are none to show.</summary>
     public ViewModels.UpdatesViewModel? Updates { get; init; }
 

@@ -14,6 +14,7 @@ using Avalonia.VisualTree;
 using Curio.App.Controls;
 using Curio.App.Services;
 using Curio.App.Themes;
+using Curio.App.Themes.Endfield;
 using Curio.App.Themes.SilverPalace;
 using Curio.App.ViewModels;
 using Curio.App.Views;
@@ -201,6 +202,104 @@ public class TilePainterTests
         await using var grid = await Grid.ShowAsync(new FakeTileSource { HasThumb = _ => false }, 8,
             theme: variant == "dark" ? ThemeVariant.Dark : ThemeVariant.Light);
         AssertStatesDiffer(grid, 4, $"mda-tile-states-{variant}");
+    }
+
+    private static IDisposable Endfield(ThemeMode mode)
+    {
+        App.Themes.Apply(EndfieldTheme.ThemeKey, mode);
+        return new Restore();
+    }
+
+    private static uint Rgb(WriteableBitmap frame, double x, double y)
+    {
+        var p = Snapshots.PixelAt(frame, (int)x, (int)y);
+        using var locked = frame.Lock();
+        var (red, blue) = locked.Format == Avalonia.Platform.PixelFormat.Rgba8888 ? (p & 255, (p >> 16) & 255) : ((p >> 16) & 255, p & 255);
+        return (red << 16) | (p & 0xFF00) | blue;
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ThemeMode.Dark)]
+    [InlineData(ThemeMode.Light)]
+    public async Task Endfields_states_differ_in_grey(ThemeMode mode)
+    {
+        using var endfield = Endfield(mode);
+        await using var grid = await Grid.ShowAsync(new FakeTileSource { HasThumb = _ => false, Info = Named }, 8);
+        AssertStatesDiffer(grid, 8, $"ef-{(mode == ThemeMode.Dark ? "dark" : "light")}-tile-states");
+    }
+
+    // The ring round a selected tile, and the + in the crossing of the gaps, are the mode's also when it changes while
+    // the tiles are shown.
+    [AvaloniaFact]
+    public async Task A_tile_follows_the_mode()
+    {
+        using var endfield = Endfield(ThemeMode.Dark);
+        await using var grid = await Grid.ShowAsync(new FakeTileSource { HasThumb = _ => false, Info = Named }, 12);
+        grid.Vm.Selection.Select(1);
+        var tile = grid.Tiles[1];
+        var at = tile.TranslatePoint(default, grid.Window)!.Value;
+        var plain = grid.Tiles[0].TranslatePoint(new Point(grid.Tiles[0].Bounds.Width, grid.Tiles[0].Bounds.Height), grid.Window)!.Value;
+
+        (uint Ring, uint Gap, uint Cross, uint Bar) Look(string name)
+        {
+            Dispatcher.UIThread.RunJobs();
+            using var frame = Snapshots.Capture(grid.Window, name);
+            return (Rgb(frame, at.X - 4, at.Y + 100), Rgb(frame, at.X - 1, at.Y + 100), Rgb(frame, plain.X + 8, plain.Y + 5),
+                Rgb(frame, at.X + tile.Bounds.Width - 4, at.Y + tile.Bounds.Height - 15));
+        }
+
+        var dark = Look("ef-dark-tile-selected");
+        Assert.True(dark is { Ring: 0xFFFFFF, Cross: 0x4A4A4A, Bar: 0xFFF500 } && dark.Gap != 0xFFFFFF, $"dark {dark}");
+
+        App.Themes.Apply(EndfieldTheme.ThemeKey, ThemeMode.Light);
+        var light = Look("ef-light-tile-selected");
+        Assert.True(light is { Ring: 0x191919, Cross: 0xB9B9B8, Bar: 0xFFF500 } && light.Gap != 0x191919, $"light {light}");
+    }
+
+    // The + under a row that has just been scrolled out of sight still shows.
+    [AvaloniaFact]
+    public async Task Scrolling_cuts_no_mark_between_the_tiles()
+    {
+        using var endfield = Endfield(ThemeMode.Dark);
+        await using var grid = await Grid.ShowAsync(new FakeTileSource { HasThumb = _ => false }, 40);
+        var tile = grid.Tiles[0];
+        var scroll = grid.View.GetVisualDescendants().OfType<ScrollViewer>().First();
+        var view = scroll.TranslatePoint(default, grid.Window)!.Value;
+        var bottom = tile.TranslatePoint(new Point(tile.Bounds.Width, tile.Bounds.Height), grid.Window)!.Value;
+        // The tile's lower edge 3 px above what is in view.
+        scroll.Offset = new Vector(0, bottom.Y - view.Y + 3);
+        Dispatcher.UIThread.RunJobs();
+        using var frame = Snapshots.Capture(grid.Window, "ef-dark-tile-scrolled");
+
+        Assert.Equal(0x4A4A4Au, Rgb(frame, bottom.X + 8, view.Y + 7));
+    }
+
+    // A long name is cut; the layout is kept until the font or the width changes.
+    [AvaloniaFact]
+    public async Task Endfields_name_is_kept_until_the_font_changes()
+    {
+        using var endfield = Endfield(ThemeMode.Dark);
+        string?[] names = ["Burning of the Houses of Lords and Commons on the river.jpg", null];
+        await using var grid = await Grid.ShowAsync(new FakeTileSource { Info = id => Info(id, names[id - 1]) }, names.Length);
+        grid.Vm.Selection.SelectAll();
+        Dispatcher.UIThread.RunJobs();
+        Snapshots.Capture(grid.Window, "ef-dark-tile-names").Dispose();
+        var kept = Assert.IsType<TextLayout>(grid.Tiles[0].LayoutCache);
+        Assert.True(Assert.Single(kept.TextLines).HasCollapsed);
+        Assert.True(kept.TextLines[0].Width <= grid.Tiles[0].Bounds.Width - 42, $"{kept.TextLines[0].Width} wide");
+        Assert.Null(grid.Tiles[1].LayoutCache);   // no name
+
+        grid.Vm.Selection.Deselect(0);
+        Dispatcher.UIThread.RunJobs();
+        grid.Vm.Selection.Select(0);
+        Dispatcher.UIThread.RunJobs();
+        Snapshots.Capture(grid.Window, "ef-dark-tile-names").Dispose();
+        Assert.Same(kept, grid.Tiles[0].LayoutCache);
+
+        grid.Window.FontFamily = new FontFamily("serif");
+        Dispatcher.UIThread.RunJobs();
+        Snapshots.Capture(grid.Window, "ef-dark-tile-names").Dispose();
+        Assert.NotSame(kept, Assert.IsType<TextLayout>(grid.Tiles[0].LayoutCache));
     }
 
     // Silver Palace's frame, curls and outline reach further out than Curio's.

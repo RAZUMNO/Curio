@@ -19,7 +19,7 @@ public static class TokenKeys
     public static IReadOnlyList<string> Brushes { get; } =
     [
         .. Surfaces,
-        "SeparatorBrush", "TextPrimaryBrush", "TextSecondaryBrush", "AccentBrush", "OnAccentBrush", "ShadeBrush",
+        "SeparatorBrush", "TextPrimaryBrush", "TextSecondaryBrush", "AccentBrush", "OnAccentBrush", "OnAccentFillBrush", "ShadeBrush",
         "FocusBrush", "DangerBrush", "OnDangerBrush", "ErrorTextBrush",
         "BannerInfoBrush", "BannerWarningBrush", "BannerErrorBrush", "DropHighlightBrush",
         "FieldLineBrush", "LinkBrush", "TextSelectionBrush", "LiftBrush", "PressBrush",
@@ -32,7 +32,7 @@ public static class TokenKeys
     ];
 
     /// <summary>What fills the main buttons and the panes; a gradient or see-through, unlike <see cref="Brushes"/>.
-    /// Every stop of <c>AccentFillBrush</c> stands behind <c>OnAccentBrush</c>.</summary>
+    /// Every stop of <c>AccentFillBrush</c> stands behind <c>OnAccentFillBrush</c>.</summary>
     public static IReadOnlyList<string> Fills { get; } =
         ["AccentFillBrush", "SidebarFillBrush", "PageFillBrush", "PanelFillBrush"];
 
@@ -70,7 +70,7 @@ public static class TokenKeys
     /// <summary>The metrics every theme has alike: Themes/Shared.axaml holds them.</summary>
     public static IReadOnlyList<string> SharedMetrics { get; } =
     [
-        "Space1", "Space2", "Space3", "Space4", "Space6", "UnseenBorderThickness", "BesideButtonPadding",
+        "Space1", "Space2", "Space3", "Space4", "Space6", "UnseenBorderThickness",
         "TitleRowHeight", "TitleTextMargin", "TitleNameMinWidth", "TitleParentsMinWidth", "SortArrowSize",
         "SortArrowGap", "FeedbackMargin",
         "TagsPageTopPadding", "TagsPageFilterWidth", "TagsPageGroupsMargin", "TagsPageHeadMargin", "TagsPageHeadHeight",
@@ -104,7 +104,7 @@ public static class TokenKeys
     [
         "ContentControlThemeFontFamily", "TilePainter", "TileCellWidth", "TileCellHeight", "GridPadding", "TileRadius", "ControlRadius",
         "SmallRadius", "ItemRadius", "PlaceRadius", "FocusRadius", "EnterRadius", "BadgeRadius", "PageSidebarReach",
-        "RaisedShadow", "StartLogoSize", "StartLogoLowSize",
+        "RaisedShadow", "StartLogoSize", "StartLogoLowSize", "BesideButtonPadding", "SidebarWidth", "InspectorWidth",
     ];
 
     public static IReadOnlyList<(string Text, string Surface, double Least)> Pairs { get; } = BuildPairs();
